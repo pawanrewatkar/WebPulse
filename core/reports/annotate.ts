@@ -7,6 +7,10 @@ export interface AnnotateMark {
   label?: string;
 }
 
+function scaleMarks(marks: AnnotateMark[], k: number): AnnotateMark[] {
+  return k === 1 ? marks : marks.map((m) => ({ ...m, box: [m.box[0] * k, m.box[1] * k, m.box[2] * k, m.box[3] * k] as Box }));
+}
+
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
 function overlaySvg(width: number, height: number, marks: AnnotateMark[], scale: number, offX: number, offY: number): Buffer {
@@ -28,10 +32,11 @@ function overlaySvg(width: number, height: number, marks: AnnotateMark[], scale:
 }
 
 /** Whole page scaled to `width` px with all changed areas outlined. JPEG. */
-export async function annotateFullPage(png: Buffer, marks: AnnotateMark[], width = 520, maxHeight = 2400): Promise<Buffer> {
+export async function annotateFullPage(png: Buffer, marks: AnnotateMark[], width = 520, maxHeight = 2400, cssWidth?: number): Promise<Buffer> {
   const meta = await sharp(png).metadata();
   const W = meta.width!;
   const H = meta.height!;
+  marks = scaleMarks(marks, cssWidth ? Math.max(1, W / cssWidth) : 1);
   const scale = Math.min(1, width / W);
   const outW = Math.round(W * scale);
   const outH = Math.min(Math.round(H * scale), maxHeight);
@@ -40,16 +45,20 @@ export async function annotateFullPage(png: Buffer, marks: AnnotateMark[], width
 }
 
 /** Window around `focus` (or the top of the page) with the marks outlined, scaled to at most `width` px. JPEG. */
-export async function annotateCrop(png: Buffer, focus: Box | null, marks: AnnotateMark[], width = 700): Promise<Buffer> {
+export async function annotateCrop(png: Buffer, focus: Box | null, marks: AnnotateMark[], width = 700, cssWidth?: number): Promise<Buffer> {
   const meta = await sharp(png).metadata();
   const W = meta.width!;
   const H = meta.height!;
-  let rx = 0, ry = 0, rw = W, rh = Math.min(H, 700);
+  // Positions are in CSS pixels; high-resolution (2×) screenshots need them scaled.
+  const k = cssWidth ? Math.max(1, W / cssWidth) : 1;
+  marks = scaleMarks(marks, k);
+  if (focus) focus = [focus[0] * k, focus[1] * k, focus[2] * k, focus[3] * k];
+  let rx = 0, ry = 0, rw = W, rh = Math.min(H, 700 * k);
   if (focus) {
-    const pad = 60;
-    rw = Math.min(W, Math.max(focus[2] + pad * 2, Math.min(W, 700)));
+    const pad = 60 * k;
+    rw = Math.min(W, Math.max(focus[2] + pad * 2, Math.min(W, 700 * k)));
     rx = Math.max(0, Math.min(W - rw, Math.round(focus[0] + focus[2] / 2 - rw / 2)));
-    rh = Math.min(H, Math.max(focus[3] + pad * 2, 220), 900);
+    rh = Math.min(H, Math.max(focus[3] + pad * 2, 220 * k), 900 * k);
     ry = Math.max(0, Math.min(H - rh, Math.round(focus[1] + focus[3] / 2 - rh / 2)));
   }
   rw = Math.max(1, Math.round(rw));

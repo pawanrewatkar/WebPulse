@@ -44,6 +44,8 @@ export const websiteSettingsSchema = z.object({
   /** Minimum % of differing pixels before a visual change is reported. */
   visualMinDiffPercent: z.number().min(0).max(100).default(0.3),
   maxScreenshotHeight: z.number().int().min(1000).max(30_000).default(12_000),
+  /** Capture screenshots at 2× resolution so small text stays sharp when zoomed (larger files). */
+  highResScreenshots: z.boolean().default(true),
   checkLinks: z.boolean().default(true),
   checkExternalLinks: z.boolean().default(false),
   maxLinkChecks: z.number().int().min(0).max(2000).default(150),

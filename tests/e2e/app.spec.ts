@@ -76,6 +76,14 @@ test("Baseline Explorer shows stored captures for both devices without crawling"
   await page.getByRole("tab", { name: "DOM" }).click();
   await expect(page.getByText("Structure outline")).toBeVisible();
 
+  // Downloads: single page screenshot (with proof band) and the whole version as a ZIP
+  await page.getByRole("tab", { name: "Screenshots" }).click();
+  const [one] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: /Download this page/ }).click()]);
+  expect(one.suggestedFilename()).toMatch(/desktop.*\.png$/);
+  const [zip] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: /Download all pages \(ZIP\)/ }).click()]);
+  expect(zip.suggestedFilename()).toMatch(/^Fixture Shop – Baseline v1 – .*\.zip$/);
+  expect(fs.statSync((await zip.path())!).size).toBeGreaterThan(50_000);
+
   await page.getByRole("group", { name: "Device" }).getByRole("button", { name: "mobile" }).click();
   await page.getByRole("tab", { name: "Screenshots" }).click();
   await expect(page.getByRole("img", { name: /Screenshot of .*\/products \(mobile\)/ })).toBeVisible();

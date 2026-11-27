@@ -61,7 +61,7 @@ export async function crawlIntoRun(website: Website, run: CrawlRun, ctx: JobCont
   try {
     await ctx.progress(0.01, "Launching browser");
     browser = await launchBrowser();
-    for (const d of devices) contexts.set(d, await createDeviceContext(browser, d));
+    for (const d of devices) contexts.set(d, await createDeviceContext(browser, d, s.highResScreenshots ? 2 : 1));
 
     // ---- Authentication (each device context gets its own session)
     if (s.auth) {

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { CrawlRun, Device, PageCapture, PageData } from "@core/types";
 import RegionPreview from "./RegionPreview";
+import { pixelScale } from "@core/devices";
 import JobProgress from "./JobProgress";
 import { SeverityBadge, StatusBadge } from "./ui";
 import { fileUrl, fmtDate, shortUrl } from "@/lib/format";
@@ -219,7 +220,7 @@ export default function Explorer({
   return (
     <div className="space-y-4">
       {/* Selection bar */}
-      <div className="card grid gap-3 p-4 md:grid-cols-[1fr_2fr_auto]">
+      <div className="card grid gap-3 p-4 md:grid-cols-[1fr_2fr_auto_auto]">
         <div>
           <label className="label" htmlFor="ex-website">Website</label>
           <select id="ex-website" className="input" value={websiteId ?? ""} onChange={(e) => { setWebsiteId(Number(e.target.value)); setRunId(null); setCompareRunId(null); setUrlKey(null); }}>
@@ -250,6 +251,25 @@ export default function Explorer({
               </button>
             ))}
           </div>
+        </div>
+        <div>
+          <span className="label">Download</span>
+          {runId && pages.length > 0 ? (
+            <a
+              href={`/api/runs/${runId}/export`}
+              aria-label="Download all pages (ZIP)"
+              title="One folder per page with screenshots and URLs, plus an index of all pages"
+              className="inline-flex h-[34px] items-center gap-1.5 rounded-lg bg-linear-to-r from-emerald-500 to-teal-600 px-3.5 text-sm font-semibold whitespace-nowrap text-white shadow-md shadow-emerald-200 transition hover:-translate-y-0.5 hover:from-emerald-600 hover:to-teal-700 hover:shadow-lg active:translate-y-0"
+            >
+              <svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4">
+                <path d="M10.75 2.75a.75.75 0 0 0-1.5 0v8.69L6.28 8.47a.75.75 0 0 0-1.06 1.06l4.25 4.25a.75.75 0 0 0 1.06 0l4.25-4.25a.75.75 0 1 0-1.06-1.06l-2.97 2.97V2.75Z" />
+                <path d="M3.5 12.75a.75.75 0 0 0-1.5 0v2.5A2.75 2.75 0 0 0 4.75 18h10.5A2.75 2.75 0 0 0 18 15.25v-2.5a.75.75 0 0 0-1.5 0v2.5c0 .69-.56 1.25-1.25 1.25H4.75c-.69 0-1.25-.56-1.25-1.25v-2.5Z" />
+              </svg>
+              All {new Set(pages.map((p) => p.urlKey)).size} pages (ZIP)
+            </a>
+          ) : (
+            <span className="inline-flex h-[34px] items-center rounded-lg bg-slate-100 px-3.5 text-sm text-slate-400">Nothing to download</span>
+          )}
         </div>
       </div>
       {error && <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</div>}
@@ -332,6 +352,7 @@ function TabContent({ tab, detail }: { tab: Tab; detail: PageDetail }) {
   const { page, data } = detail;
   const shot = fileUrl(page.screenshotPath);
   const W = page.screenshotWidth ?? 1440;
+  const pxScale = pixelScale(page.screenshotWidth, page.device); // 2 for high-resolution captures
   const [zoom, setZoom] = useState<"fit" | "full">("fit");
   const [dom, setDom] = useState<string | null>(null);
 
@@ -339,10 +360,52 @@ function TabContent({ tab, detail }: { tab: Tab; detail: PageDetail }) {
     if (!shot) return <p className="text-sm text-gray-500">No screenshot stored (capture failed).</p>;
     return (
       <div>
-        <div className="mb-2 flex gap-2 text-xs">
-          <button className="btn py-0.5 text-xs" onClick={() => setZoom(zoom === "fit" ? "full" : "fit")}>{zoom === "fit" ? "Actual size" : "Fit width"}</button>
-          <a className="btn py-0.5 text-xs" href={shot} target="_blank" rel="noreferrer">Open image</a>
-          <span className="self-center text-gray-500">{page.screenshotWidth}×{page.screenshotHeight}px</span>
+        <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
+          <button
+            type="button"
+            onClick={() => setZoom(zoom === "fit" ? "full" : "fit")}
+            aria-pressed={zoom === "full"}
+            title={zoom === "fit" ? "Show the screenshot at its real size (scroll to look around)" : "Shrink the screenshot to fit the panel"}
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 font-semibold shadow-sm ring-1 transition hover:-translate-y-0.5 hover:shadow-md active:translate-y-0 ${
+              zoom === "full" ? "bg-indigo-600 text-white ring-indigo-600 hover:bg-indigo-700" : "bg-indigo-50 text-indigo-700 ring-indigo-200 hover:bg-indigo-100"
+            }`}
+          >
+            <svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4">
+              {zoom === "fit" ? (
+                <path fillRule="evenodd" d="M9 3.5a5.5 5.5 0 1 0 3.47 9.77l3.63 3.63a.75.75 0 1 0 1.06-1.06l-3.63-3.63A5.5 5.5 0 0 0 9 3.5ZM5 9a4 4 0 1 1 8 0 4 4 0 0 1-8 0Zm4-2.25a.75.75 0 0 1 .75.75v.75h.75a.75.75 0 0 1 0 1.5h-.75v.75a.75.75 0 0 1-1.5 0v-.75H7.5a.75.75 0 0 1 0-1.5h.75V7.5A.75.75 0 0 1 9 6.75Z" clipRule="evenodd" />
+              ) : (
+                <path fillRule="evenodd" d="M9 3.5a5.5 5.5 0 1 0 3.47 9.77l3.63 3.63a.75.75 0 1 0 1.06-1.06l-3.63-3.63A5.5 5.5 0 0 0 9 3.5ZM5 9a4 4 0 1 1 8 0 4 4 0 0 1-8 0Zm2.5-.75a.75.75 0 0 0 0 1.5h3a.75.75 0 0 0 0-1.5h-3Z" clipRule="evenodd" />
+              )}
+            </svg>
+            {zoom === "fit" ? "Actual size" : "Fit width"}
+          </button>
+          <a
+            href={shot}
+            target="_blank"
+            rel="noreferrer"
+            title="Open the full screenshot in a new browser tab"
+            className="inline-flex items-center gap-1.5 rounded-full bg-sky-50 px-3.5 py-1.5 font-semibold text-sky-700 shadow-sm ring-1 ring-sky-200 transition hover:-translate-y-0.5 hover:bg-sky-100 hover:shadow-md active:translate-y-0"
+          >
+            <svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4">
+              <path d="M11 3a1 1 0 1 0 0 2h2.59l-6.3 6.29a1 1 0 1 0 1.42 1.42L15 6.41V9a1 1 0 1 0 2 0V4a1 1 0 0 0-1-1h-5Z" />
+              <path d="M5 5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-3a1 1 0 1 0-2 0v3H5V7h3a1 1 0 0 0 0-2H5Z" />
+            </svg>
+            Open image
+          </a>
+          <a
+            href={`/api/pages/${page.id}/download`}
+            title="Screenshot with the page URL and capture time printed on top"
+            className="inline-flex items-center gap-1.5 rounded-full bg-linear-to-r from-emerald-500 to-teal-600 px-3.5 py-1.5 font-semibold text-white shadow-md shadow-emerald-200 transition hover:-translate-y-0.5 hover:from-emerald-600 hover:to-teal-700 hover:shadow-lg active:translate-y-0"
+          >
+            <svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4">
+              <path d="M10.75 2.75a.75.75 0 0 0-1.5 0v8.69L6.28 8.47a.75.75 0 0 0-1.06 1.06l4.25 4.25a.75.75 0 0 0 1.06 0l4.25-4.25a.75.75 0 1 0-1.06-1.06l-2.97 2.97V2.75Z" />
+              <path d="M3.5 12.75a.75.75 0 0 0-1.5 0v2.5A2.75 2.75 0 0 0 4.75 18h10.5A2.75 2.75 0 0 0 18 15.25v-2.5a.75.75 0 0 0-1.5 0v2.5c0 .69-.56 1.25-1.25 1.25H4.75c-.69 0-1.25-.56-1.25-1.25v-2.5Z" />
+            </svg>
+            Download this page
+          </a>
+          <span className="ml-1 rounded-full bg-slate-100 px-2.5 py-1 text-xs text-slate-600" title="Real size of the screenshot in pixels">
+            {page.screenshotWidth}×{page.screenshotHeight}px
+          </span>
         </div>
         <div className="max-h-[70vh] overflow-auto rounded border border-gray-200 bg-gray-100">
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -359,7 +422,7 @@ function TabContent({ tab, detail }: { tab: Tab; detail: PageDetail }) {
         {data.sections.length === 0 && <p className="text-sm text-gray-500">No sections detected.</p>}
         {data.sections.map((s, i) => (
           <div key={i} className="flex flex-wrap gap-4 border-b border-gray-100 pb-3">
-            {shot && <RegionPreview src={shot} imageWidth={W} box={s.box ?? [0, s.top, W, s.height]} maxWidth={320} maxHeight={200} />}
+            {shot && <RegionPreview src={shot} imageWidth={W} box={s.box ?? [0, s.top, W / pxScale, s.height]} maxWidth={320} maxHeight={200} scale={pxScale} />}
             <div className="min-w-0 flex-1 text-sm">
               <div className="font-mono text-xs text-gray-700">&lt;{s.tag}{s.id && ` id="${s.id}"`}{s.classes && ` class="${s.classes}"`}{s.role && ` role="${s.role}"`}&gt;</div>
               {s.heading && <div className="mt-1 font-medium">{s.heading}</div>}
@@ -412,7 +475,7 @@ function TabContent({ tab, detail }: { tab: Tab; detail: PageDetail }) {
           const check = detail.linkChecks[img.src];
           return (
             <div key={i} className="rounded border border-gray-200 p-2 text-xs">
-              {shot && img.box && img.box[2] > 0 ? <RegionPreview src={shot} imageWidth={W} box={img.box} maxWidth={260} maxHeight={160} /> : <div className="text-gray-400">not visible in screenshot</div>}
+              {shot && img.box && img.box[2] > 0 ? <RegionPreview src={shot} imageWidth={W} box={img.box} maxWidth={260} maxHeight={160} scale={pxScale} /> : <div className="text-gray-400">not visible in screenshot</div>}
               <div className="mt-1 break-all text-gray-700">{img.src}</div>
               <div className="text-gray-500">alt: {img.alt || <em>(empty)</em>} · {img.naturalWidth}×{img.naturalHeight} · rendered {img.width}×{img.height}</div>
               <div>{img.loaded ? <span className="text-green-700">loaded</span> : <span className="text-red-700">not rendered{check ? ` – HTTP ${check.status ?? check.error}` : ""}</span>}</div>

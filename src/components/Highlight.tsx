@@ -22,6 +22,7 @@ export default function HighlightShot({
   focus,
   alt,
   maxHeight = 420,
+  cssWidth,
 }: {
   src: string;
   marks: Mark[];
@@ -29,6 +30,8 @@ export default function HighlightShot({
   focus?: Box | null;
   alt: string;
   maxHeight?: number;
+  /** Page width in CSS pixels (device viewport). Boxes are in CSS pixels; 2× screenshots are scaled accordingly. */
+  cssWidth?: number;
 }) {
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
 
@@ -43,17 +46,21 @@ export default function HighlightShot({
     );
   }
   const { w: W, h: H } = size;
+  const k = cssWidth ? Math.max(1, W / cssWidth) : 1;
+  const sc = (b: Box): Box => [b[0] * k, b[1] * k, b[2] * k, b[3] * k];
+  focus = focus ? sc(focus) : focus;
+  marks = marks.map((m) => ({ ...m, box: sc(m.box) }));
 
   // Region of the screenshot to show.
   let rx = 0, ry = 0, rw = W, rh = H;
   if (mode === "crop" && focus) {
-    const pad = 60;
-    rw = Math.min(W, Math.max(focus[2] + pad * 2, Math.min(W, 700)));
+    const pad = 60 * k;
+    rw = Math.min(W, Math.max(focus[2] + pad * 2, Math.min(W, 700 * k)));
     rx = Math.max(0, Math.min(W - rw, focus[0] + focus[2] / 2 - rw / 2));
-    rh = Math.min(H, Math.max(focus[3] + pad * 2, 220), 900);
+    rh = Math.min(H, Math.max(focus[3] + pad * 2, 220 * k), 900 * k);
     ry = Math.max(0, Math.min(H - rh, focus[1] + focus[3] / 2 - rh / 2));
   } else if (mode === "crop") {
-    rh = Math.min(H, 700); // no element position known: show the top of the page
+    rh = Math.min(H, 700 * k); // no element position known: show the top of the page
   }
   const pct = (v: number, of: number) => `${(v / of) * 100}%`;
 

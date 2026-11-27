@@ -5,6 +5,9 @@ import { loadReportModel, PAGE_STATUS_TEXT, pageName, REVIEW_TEXT, stepsToVerify
 import type { Box, Change } from "../types";
 import { annotateCrop, annotateFullPage, type AnnotateMark } from "./annotate";
 import { friendlyTitle, highlightColor, SEVERITY_MEANING, whatToDo } from "./plain";
+import { DEVICE_PROFILES } from "../devices";
+
+const cssW = (device: string) => DEVICE_PROFILES[device as keyof typeof DEVICE_PROFILES]?.viewport.width;
 
 const COLORS: Record<string, string> = { critical: "#b91c1c", high: "#c2410c", medium: "#a16207", low: "#4b5563" };
 const MAX_IMAGES = 160;
@@ -179,7 +182,7 @@ export async function buildPdfReport(comparisonId: number): Promise<Buffer> {
       }
       doc.fontSize(8.5).fillColor("#374151").text("Whole page – red boxes: changed or missing, green boxes: new. Numbers match the changes listed below.");
       drawPair(
-        [beforeShot ? await annotateFullPage(beforeShot, bMarks) : null, nowShot ? await annotateFullPage(nowShot, aMarks) : null],
+        [beforeShot ? await annotateFullPage(beforeShot, bMarks, 520, 2400, cssW(first.device)) : null, nowShot ? await annotateFullPage(nowShot, aMarks, 520, 2400, cssW(first.device)) : null],
         ["Before (saved baseline)", "Now (latest check)"],
         520,
         ["No baseline screenshot", "No current screenshot – the page could not be loaded during the latest check"],
@@ -214,14 +217,14 @@ export async function buildPdfReport(comparisonId: number): Promise<Buffer> {
         if (c.category === "visual" && ev.regions?.length && (beforeShot || nowShot)) {
           const boxes = ev.regions.map((r) => [r.x, r.y, r.width, r.height] as Box);
           const marks = boxes.map((box) => ({ box, color }));
-          pair = [beforeShot ? await annotateCrop(beforeShot, boxes[0], marks) : null, nowShot ? await annotateCrop(nowShot, boxes[0], marks) : null];
+          pair = [beforeShot ? await annotateCrop(beforeShot, boxes[0], marks, 700, cssW(c.device)) : null, nowShot ? await annotateCrop(nowShot, boxes[0], marks, 700, cssW(c.device)) : null];
         } else if ((ev.beforeBox || ev.afterBox) && (beforeShot || nowShot)) {
           const bFocus = ev.beforeBox ?? ev.afterBox ?? null;
           const aFocus = ev.afterBox ?? ev.beforeBox ?? null;
           pair = [
             // New items have no position on the old page → "Not on the page before" placeholder instead of unrelated content.
-            beforeShot && ev.beforeBox ? await annotateCrop(beforeShot, bFocus, ev.beforeBox ? [{ box: ev.beforeBox, color, label: c.changeType === "removed" ? "missing now" : undefined }] : []) : null,
-            nowShot ? await annotateCrop(nowShot, aFocus, ev.afterBox ? [{ box: ev.afterBox, color, label: c.changeType === "added" ? "new" : undefined }] : []) : null,
+            beforeShot && ev.beforeBox ? await annotateCrop(beforeShot, bFocus, ev.beforeBox ? [{ box: ev.beforeBox, color, label: c.changeType === "removed" ? "missing now" : undefined }] : [], 700, cssW(c.device)) : null,
+            nowShot ? await annotateCrop(nowShot, aFocus, ev.afterBox ? [{ box: ev.afterBox, color, label: c.changeType === "added" ? "new" : undefined }] : [], 700, cssW(c.device)) : null,
           ];
         } else if (ev.baselineCrop || ev.currentCrop) {
           pair = await Promise.all([read(ev.baselineCrop), read(ev.currentCrop)]);

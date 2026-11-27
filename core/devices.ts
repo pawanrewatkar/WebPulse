@@ -1,6 +1,16 @@
 import type { Device } from "./types";
 
 /** Device emulation profiles (kept free of Playwright imports so the web app can use them). */
+/**
+ * Screenshots may be captured at 2× resolution. Element positions are always recorded in CSS pixels,
+ * so this returns the factor between a screenshot of `pixelWidth` and the device viewport (1 or 2).
+ */
+export function pixelScale(pixelWidth: number | null | undefined, device: Device): number {
+  const css = DEVICE_PROFILES[device]?.viewport.width;
+  if (!pixelWidth || !css) return 1;
+  return Math.max(1, Math.round((pixelWidth / css) * 100) / 100);
+}
+
 export const DEVICE_PROFILES: Record<Device, { viewport: { width: number; height: number }; isMobile: boolean; hasTouch: boolean; userAgent?: string; label: string }> = {
   desktop: { viewport: { width: 1440, height: 900 }, isMobile: false, hasTouch: false, label: "Desktop 1440×900" },
   mobile: {

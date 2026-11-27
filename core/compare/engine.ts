@@ -5,6 +5,7 @@ import { parseSettings, type WebsiteSettings } from "../settings";
 import { errorMessage } from "../logger";
 import type { JobContext } from "../jobs/context";
 import type {
+  Box,
   ChangeEvidence,
   ComparisonSummary,
   CrawlRun,
@@ -19,6 +20,8 @@ import type {
 import { detectChanges, type Detected } from "./detectors";
 import { buildTextFilters } from "./text";
 import { cropImage, visualDiff } from "./visual";
+import sharp from "sharp";
+import { pixelScale } from "../devices";
 
 export function fingerprintOf(c: { urlKey: string; device: string; category: string; changeType: string; expected: string | null; actual: string | null }) {
   return crypto
@@ -35,6 +38,17 @@ async function loadData(p: PageCapture): Promise<PageData | null> {
   } catch {
     return null;
   }
+}
+
+/** Positions are recorded in CSS pixels; screenshots may be 2× – convert a box to screenshot pixels. */
+function scaleBox(b: Box, scale: number): Box {
+  return [b[0] * scale, b[1] * scale, b[2] * scale, b[3] * scale];
+}
+
+async function toCssSize(png: Buffer, scale: number): Promise<Buffer> {
+  if (scale <= 1) return png;
+  const meta = await sharp(png).metadata();
+  return sharp(png).resize({ width: Math.round(meta.width! / scale) }).png().toBuffer();
 }
 
 function visualSeverity(pct: number): Severity {
@@ -74,11 +88,20 @@ export async function comparePagePair(
   }
 
   let visual: PairResult["visual"] = null;
+  const bScale = pixelScale(before.screenshotWidth, before.device);
+  const aScale = pixelScale(after.screenshotWidth, after.device);
   let beforePng: Buffer | null = null;
   let afterPng: Buffer | null = null;
   if (before.screenshotPath && after.screenshotPath) {
     [beforePng, afterPng] = await Promise.all([storage.read(before.screenshotPath), storage.read(after.screenshotPath)]);
-    const v = await visualDiff(beforePng, afterPng, { threshold: settings.visualThreshold, maxHeight: settings.maxScreenshotHeight });
+    // Compare at normal (CSS-pixel) size so a 2× capture matches a 1× capture and regions use page coordinates.
+    let [bCss, aCss] = await Promise.all([toCssSize(beforePng, bScale), toCssSize(afterPng, aScale)]);
+    if (bScale !== aScale) {
+      // Text edges render slightly differently at 1× and 2× sharpness. Soften both a little so those
+      // anti-aliasing differences are not reported, while real content/layout changes still are.
+      [bCss, aCss] = await Promise.all([bCss, aCss].map((b) => sharp(b).blur(1.2).png().toBuffer()));
+    }
+    const v = await visualDiff(bCss, aCss, { threshold: settings.visualThreshold, maxHeight: settings.maxScreenshotHeight });
     let diffKey: string | null = null;
     if (v.diffPercent >= settings.visualMinDiffPercent) {
       diffKey = `${outPrefix}/diff.png`;
@@ -90,8 +113,8 @@ export async function comparePagePair(
         changeType: "modified",
         severity: visualSeverity(v.diffPercent),
         description: `Visual difference: ${v.diffPercent.toFixed(2)}% of pixels changed in ${v.regions.length} region(s).${heightNote}`,
-        expected: `Matches baseline screenshot (${before.screenshotWidth}×${v.beforeHeight}px)`,
-        actual: `${v.diffPercent.toFixed(2)}% pixels differ (${after.screenshotWidth}×${v.afterHeight}px)`,
+        expected: `Matches baseline screenshot (${v.width}×${v.beforeHeight}px)`,
+        actual: `${v.diffPercent.toFixed(2)}% pixels differ (${v.width}×${v.afterHeight}px)`,
         selector: null,
         beforeBox: v.regions[0] ? [v.regions[0].x, v.regions[0].y, v.regions[0].width, v.regions[0].height] : null,
         afterBox: v.regions[0] ? [v.regions[0].x, v.regions[0].y, v.regions[0].width, v.regions[0].height] : null,
@@ -124,11 +147,11 @@ export async function comparePagePair(
     if (crops < maxCrops) {
       try {
         if (d.beforeBox && beforePng) {
-          const c = await cropImage(beforePng, d.beforeBox);
+          const c = await cropImage(beforePng, scaleBox(d.beforeBox, bScale), { pad: 24 * bScale, maxWidth: 1200, maxHeight: 900 * bScale });
           if (c) await storage.write((ev.baselineCrop = `${outPrefix}/crop-${i}-before.jpg`), c);
         }
         if (d.afterBox && afterPng) {
-          const c = await cropImage(afterPng, d.afterBox);
+          const c = await cropImage(afterPng, scaleBox(d.afterBox, aScale), { pad: 24 * aScale, maxWidth: 1200, maxHeight: 900 * aScale });
           if (c) await storage.write((ev.currentCrop = `${outPrefix}/crop-${i}-after.jpg`), c);
         }
         if (ev.baselineCrop || ev.currentCrop) crops++;

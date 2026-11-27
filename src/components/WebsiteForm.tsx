@@ -47,6 +47,7 @@ export default function WebsiteForm({ mode }: { mode: Mode }) {
   const [ignoreSliders, setIgnoreSliders] = useState(s?.ignoreSliders ?? false);
   const [ignoreRelatedContent, setIgnoreRelatedContent] = useState(s?.ignoreRelatedContent ?? true);
   const [skipPaginatedListings, setSkipPaginatedListings] = useState(s?.skipPaginatedListings ?? true);
+  const [highResScreenshots, setHighResScreenshots] = useState(s?.highResScreenshots ?? true);
 
   // Access
   const [access, setAccess] = useState<"public" | "login">(s?.auth ? "login" : "public");
@@ -95,6 +96,7 @@ export default function WebsiteForm({ mode }: { mode: Mode }) {
         ignoreSliders,
         ignoreRelatedContent,
         skipPaginatedListings,
+        highResScreenshots,
       },
       auth: access === "login" ? auth : null,
     };
@@ -169,6 +171,7 @@ export default function WebsiteForm({ mode }: { mode: Mode }) {
             </label>
           ))}
         </div>
+        {check("High-resolution screenshots (recommended)", highResScreenshots, setHighResScreenshots, "Captured at 2× sharpness so even small text stays readable when you zoom in. Files are about 3–4× larger.")}
       </section>
 
       {/* 2. Access */}

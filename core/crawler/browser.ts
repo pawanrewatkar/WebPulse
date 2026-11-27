@@ -21,14 +21,14 @@ export async function launchBrowser(): Promise<Browser> {
  * Creates an isolated browser context for a device. Every request (documents and sub-resources)
  * is checked against the SSRF policy; blocked requests are aborted.
  */
-export async function createDeviceContext(browser: Browser, device: Device): Promise<BrowserContext> {
+export async function createDeviceContext(browser: Browser, device: Device, scale = 1): Promise<BrowserContext> {
   const p = DEVICE_PROFILES[device];
   const context = await browser.newContext({
     viewport: p.viewport,
     isMobile: p.isMobile,
     hasTouch: p.hasTouch,
     userAgent: p.userAgent,
-    deviceScaleFactor: 1,
+    deviceScaleFactor: scale,
     reducedMotion: "reduce",
     locale: "en-US",
     timezoneId: "UTC",

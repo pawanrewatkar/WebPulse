@@ -69,7 +69,7 @@ describe("crawler: public website baseline", () => {
       expect(home.httpStatus).toBe(200);
       const png = await getStorage().read(home.screenshotPath!);
       expect(png.subarray(1, 4).toString()).toBe("PNG");
-      expect(home.screenshotWidth).toBe(device === "desktop" ? 1440 : 390);
+      expect(home.screenshotWidth).toBe(device === "desktop" ? 2880 : 780); // high-resolution (2×) by default
       const data = JSON.parse(await getStorage().readText(home.dataPath!)) as PageData;
       expect(data.title).toBe("Acme Widgets – Home");
       expect(data.headings.map((h) => h.text)).toContain("Welcome to Acme Widgets");
@@ -131,6 +131,56 @@ describe("crawler: sliders", () => {
     const hidden = await captureOnce(w.id, `${site.url}/promo`);
     expect(hidden.data.textBlocks.some((t) => t.text.startsWith("Deal of the moment"))).toBe(false);
     expect(hidden.data.textBlocks.some((t) => t.text === "Static promo text.")).toBe(true); // rest of the page still checked
+  }, 120_000);
+});
+
+describe("high-resolution screenshots & export", () => {
+  it("a 2× capture compares cleanly against a 1× capture of the same page", async () => {
+    const repo = getRepo();
+    const { comparePagePair } = await import("../../core/compare/engine");
+    const w = await createWebsite({ name: "Scale test", baseUrl: site.url, settings: { ...fastSettings, devices: ["desktop"], checkLinks: false, highResScreenshots: false } });
+    const capture = async () => {
+      const job = await repo.enqueueJob("capture", w.id, { urls: [`${site.url}/contact`], devices: ["desktop"] });
+      const res = await runQueuedJob(job);
+      await repo.updateJob(job.id, { status: "completed" });
+      return (await repo.listPages(res.runId as number))[0];
+    };
+    const lowRes = await capture();
+    await repo.updateWebsite(w.id, { settings: { ...w.settings, highResScreenshots: true } });
+    const highRes = await capture();
+    expect(lowRes.screenshotWidth).toBe(1440);
+    expect(highRes.screenshotWidth).toBe(2880);
+    const r = await comparePagePair(lowRes, highRes, w.settings, { before: [], after: [] }, "test/scale");
+    expect(r.detected).toEqual([]);
+  }, 120_000);
+
+  it("exports a ZIP with one folder per page, banded screenshots, page info and an index", async () => {
+    const repo = getRepo();
+    const unzipper = (await import("unzipper")).default;
+    const sharp = (await import("sharp")).default;
+    const { exportRunZip } = await import("../../core/export/screenshots");
+    const w = (await repo.listWebsites()).find((x) => x.name === "Fixture")!;
+    const run = (await repo.listRuns(w.id, "baseline")).find((r) => r.version === 1)!;
+    const { fileName, stream } = await exportRunZip(run.id);
+    expect(fileName).toMatch(/^Fixture – Baseline v1 – \d{4}-\d{2}-\d{2} \d{2}-\d{2}\.zip$/);
+    const chunks: Buffer[] = [];
+    for await (const c of stream) chunks.push(c as Buffer);
+    const dir = await unzipper.Open.buffer(Buffer.concat(chunks));
+    const names = dir.files.map((f) => f.path);
+    const root = fileName.replace(/\.zip$/, "");
+    expect(names).toContain(`${root}/00 Index – all pages and URLs.xlsx`);
+    expect(names).toContain(`${root}/00 Index – all pages and URLs.html`);
+    expect(names.some((n) => /\/01 Home – Acme Widgets\/desktop\.png$/.test(n))).toBe(true);
+    expect(names.some((n) => /\/01 Home – Acme Widgets\/mobile\.png$/.test(n))).toBe(true);
+    const info = await dir.files.find((f) => f.path.endsWith("01 Home – Acme Widgets/page-info.txt"))!.buffer();
+    expect(info.toString()).toContain(`URL:          ${site.url}/`);
+    // Banded screenshot = original height + proof band
+    const pages = await repo.listPages(run.id);
+    const homeDesktop = pages.find((p) => p.device === "desktop" && new URL(p.url).pathname === "/")!;
+    const png = await dir.files.find((f) => f.path.endsWith("01 Home – Acme Widgets/desktop.png"))!.buffer();
+    const meta = await sharp(png).metadata();
+    expect(meta.width).toBe(homeDesktop.screenshotWidth);
+    expect(meta.height).toBe(homeDesktop.screenshotHeight! + 128); // 64px band × 2
   }, 120_000);
 });
 

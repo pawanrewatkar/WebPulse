@@ -7,6 +7,7 @@ import { SeverityBadge, StatusBadge } from "./ui";
 import { fileUrl, PAGE_STATUS_LABEL, shortUrl } from "@/lib/format";
 import { friendlyTitle, highlightColor, SEVERITY_MEANING, whatToDo } from "@core/reports/plain";
 import HighlightShot, { type Box, type Mark } from "./Highlight";
+import { DEVICE_PROFILES } from "@core/devices";
 import PaginatedTable, { PAGE_SIZE, Pager, usePage } from "./Paginated";
 
 const CATEGORIES = ["page", "visual", "content", "heading", "cta", "image", "link", "metadata", "section", "structure", "form", "responsive"];
@@ -184,11 +185,11 @@ function PageGroup({ list, numberOf, onReview, websiteId, baselineRunId }: { lis
         <div className="grid gap-3 border-b border-gray-100 p-4 md:grid-cols-2">
           <div>
             <div className="mb-1 text-xs font-semibold text-slate-600">Before (saved baseline) – click a box to jump to the change</div>
-            {ev.baselineScreenshot ? <HighlightShot src={fileUrl(ev.baselineScreenshot)!} marks={beforeMarks} mode="full" alt="Whole page before" maxHeight={700} /> : <NoShot text="No baseline screenshot" />}
+            {ev.baselineScreenshot ? <HighlightShot src={fileUrl(ev.baselineScreenshot)!} marks={beforeMarks} mode="full" cssWidth={DEVICE_PROFILES[first.device].viewport.width} alt="Whole page before" maxHeight={700} /> : <NoShot text="No baseline screenshot" />}
           </div>
           <div>
             <div className="mb-1 text-xs font-semibold text-slate-600">Now (latest check)</div>
-            {ev.currentScreenshot ? <HighlightShot src={fileUrl(ev.currentScreenshot)!} marks={afterMarks} mode="full" alt="Whole page now" maxHeight={700} /> : <NoShot text="No current screenshot (the page could not be loaded)" />}
+            {ev.currentScreenshot ? <HighlightShot src={fileUrl(ev.currentScreenshot)!} marks={afterMarks} mode="full" cssWidth={DEVICE_PROFILES[first.device].viewport.width} alt="Whole page now" maxHeight={700} /> : <NoShot text="No current screenshot (the page could not be loaded)" />}
           </div>
         </div>
       )}
@@ -218,7 +219,7 @@ function ChangeVisual({ c, websiteId, baselineRunId }: { c: Change; websiteId: n
   if (isLoadFailure(c)) {
     return (
       <Pair
-        left={before ? <HighlightShot src={before} marks={[]} mode="crop" alt="Page before" /> : <NoShot text="No baseline screenshot" />}
+        left={before ? <HighlightShot src={before} marks={[]} mode="crop" cssWidth={DEVICE_PROFILES[c.device].viewport.width} alt="Page before" /> : <NoShot text="No baseline screenshot" />}
         right={
           <NoShot text="This page could not be loaded during the latest check, so there is no current picture.">
             <RetryPage c={c} websiteId={websiteId} baselineRunId={baselineRunId} />
@@ -256,9 +257,9 @@ function ChangeVisual({ c, websiteId, baselineRunId }: { c: Change; websiteId: n
     <Pair
       left={
         // Something new (no position on the old page): the same coordinates there would show unrelated content.
-        !before || (ev.afterBox && !ev.beforeBox && c.category !== "visual") ? <NoShot text="Not on the page before" /> : <HighlightShot src={before} marks={bMarks} mode="crop" focus={bFocus} alt="Before" />
+        !before || (ev.afterBox && !ev.beforeBox && c.category !== "visual") ? <NoShot text="Not on the page before" /> : <HighlightShot src={before} marks={bMarks} mode="crop" cssWidth={DEVICE_PROFILES[c.device].viewport.width} focus={bFocus} alt="Before" />
       }
-      right={now ? <HighlightShot src={now} marks={aMarks} mode="crop" focus={aFocus} alt="Now" /> : <NoShot text="No current picture" />}
+      right={now ? <HighlightShot src={now} marks={aMarks} mode="crop" cssWidth={DEVICE_PROFILES[c.device].viewport.width} focus={aFocus} alt="Now" /> : <NoShot text="No current picture" />}
     />
   );
 }
