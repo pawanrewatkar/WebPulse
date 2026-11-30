@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import type { IgnoreRule } from "@core/types";
 import { fmtDate } from "@/lib/format";
 import PaginatedTable from "./Paginated";
+import { Section } from "./ui";
 
 /** Lists "always ignore" rules created from the review screen; each can be removed. */
 export default function IgnoreRules({ websiteId }: { websiteId: number }) {
@@ -15,9 +16,9 @@ export default function IgnoreRules({ websiteId }: { websiteId: number }) {
   }, [websiteId]);
   if (!rules?.length) return null;
   return (
-    <section>
-      <h2 className="mb-2 font-semibold">“Always ignore” rules ({rules.length})</h2>
+    <Section title={`“Always ignore” rules (${rules.length})`} subtitle="Changes you chose to ignore in every future comparison – remove a rule to see them again" color="rose">
       <PaginatedTable
+        bare
         label="rules"
         headers={["Ignored change", "Created", ""]}
         rows={rules.map((r) => ({
@@ -33,6 +34,6 @@ export default function IgnoreRules({ websiteId }: { websiteId: number }) {
           ),
         }))}
       />
-    </section>
+    </Section>
   );
 }

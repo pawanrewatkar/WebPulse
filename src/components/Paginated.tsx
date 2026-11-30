@@ -50,18 +50,21 @@ export default function PaginatedTable({
   empty,
   label = "items",
   pageSize = PAGE_SIZE,
+  bare = false,
 }: {
   headers: React.ReactNode[];
   rows: Array<{ key: string | number; cells: React.ReactNode; className?: string }>;
   empty?: React.ReactNode;
   label?: string;
   pageSize?: number;
+  /** Inside a Section: light border instead of a full card. */
+  bare?: boolean;
 }) {
   const [page, setPage] = usePage(rows.length, pageSize);
   const start = (page - 1) * pageSize;
   const visible = rows.slice(start, start + pageSize);
   return (
-    <div className="card overflow-x-auto">
+    <div className={bare ? "overflow-x-auto rounded-xl border border-slate-100" : "card overflow-x-auto"}>
       <table className="tbl">
         <thead>
           <tr>

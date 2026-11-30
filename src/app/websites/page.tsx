@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { getRepo } from "@core/db";
-import { Empty, PageHeader } from "@/components/ui";
+import { Empty, PageHeader, Section } from "@/components/ui";
 import PaginatedTable from "@/components/Paginated";
 import { fmtDate } from "@/lib/format";
 
@@ -12,7 +12,9 @@ export default async function WebsitesPage() {
   return (
     <div>
       <PageHeader title="Websites" actions={<Link href="/websites/new" className="btn-primary">+ Add website</Link>} />
+      <Section title="All websites" subtitle="Open a website to update its baseline, compare it or change its settings" color="indigo">
       <PaginatedTable
+        bare
         label="websites"
         headers={["Name", "Base URL", "Access", "Devices", "Pages", "Updated"]}
         rows={websites.map((w) => ({
@@ -30,6 +32,7 @@ export default async function WebsitesPage() {
         }))}
         empty={<Empty>No websites configured yet.</Empty>}
       />
+      </Section>
     </div>
   );
 }

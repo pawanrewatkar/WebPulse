@@ -13,7 +13,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     // Browser extensions (e.g. Katalon Recorder, Grammarly) add attributes to <html> before React loads;
     // suppressHydrationWarning ignores those attribute differences on this element only.
     <html lang="en" suppressHydrationWarning>
-      <body className="min-h-screen antialiased">
+      {/* Same for <body> (e.g. Grammarly adds data-gr-* attributes). */}
+      <body className="min-h-screen antialiased" suppressHydrationWarning>
         <header className="bg-linear-to-r from-indigo-700 via-violet-700 to-fuchsia-600 shadow-lg shadow-indigo-200/60">
           <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-8 gap-y-2 px-4 py-3">
             <Link href="/" className="flex items-center gap-2 font-semibold text-white">

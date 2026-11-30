@@ -3,6 +3,7 @@ import { crawlIntoRun } from "../crawler/crawler";
 import { compareRuns } from "../compare/engine";
 import type { JobContext } from "./context";
 import type { Device } from "../types";
+import { buildUpdatedBaseline, describeUpdate } from "../baseline/update";
 
 async function loadWebsite(id: number | null) {
   if (!id) throw new Error("Job has no website");
@@ -93,6 +94,26 @@ async function recompareJob(ctx: JobContext) {
   return { comparisonId, message: `Comparison finished: ${cmp?.summary?.totalChanges ?? 0} change(s)` };
 }
 
+/** "Update selected pages": new baseline version with only the chosen pages re-captured. */
+async function baselineUpdateJob(ctx: JobContext) {
+  const repo = getRepo();
+  const website = await loadWebsite(ctx.job.websiteId);
+  const base = await repo.getRun(Number(ctx.job.payload.baseRunId));
+  if (!base || base.websiteId !== website.id || base.kind !== "baseline") throw new Error("Baseline to update not found");
+  const { run, info } = await buildUpdatedBaseline(
+    {
+      website,
+      base,
+      urls: (ctx.job.payload.urls as string[]) ?? [],
+      removeUrls: (ctx.job.payload.removeUrls as string[]) ?? [],
+      note: (ctx.job.payload.note as string) ?? null,
+      jobId: ctx.job.id || null,
+    },
+    ctx,
+  );
+  return { runId: run.id, version: run.version, message: `Baseline v${run.version} saved from v${base.version}: ${describeUpdate(info)}` };
+}
+
 export async function runJob(ctx: JobContext): Promise<Record<string, unknown>> {
   switch (ctx.job.type) {
     case "baseline":
@@ -101,6 +122,8 @@ export async function runJob(ctx: JobContext): Promise<Record<string, unknown>> 
       return captureJob(ctx);
     case "compare":
       return compareJob(ctx);
+    case "baseline_update":
+      return baselineUpdateJob(ctx);
     case "recompare":
       return recompareJob(ctx);
     default:

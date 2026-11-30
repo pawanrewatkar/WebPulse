@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Change, PageSummary } from "@core/types";
-import { SeverityBadge, StatusBadge } from "./ui";
+import { Section, SeverityBadge, StatusBadge } from "./ui";
 import { fileUrl, PAGE_STATUS_LABEL, shortUrl } from "@/lib/format";
 import { friendlyTitle, highlightColor, SEVERITY_MEANING, whatToDo } from "@core/reports/plain";
 import HighlightShot, { type Box, type Mark } from "./Highlight";
@@ -52,6 +52,20 @@ export default function ComparisonView(props: {
   }, [changes, changePage]);
   const numberOf = new Map(changes.map((c, i) => [c.id, i + 1]));
 
+  const [accepting, setAccepting] = useState(false);
+  const [accepted, setAccepted] = useState<{ ok: boolean; text: string } | null>(null);
+  const accept = async (body: { urlKeys?: string[]; mode?: "confirmed" }, what: string) => {
+    const note = prompt(`Accept ${what} into the baseline?\n\nThis creates a new baseline version (based on the active one) in which ${what === "the confirmed pages" ? "those pages" : "this page"} use the captures from this comparison. Older versions are kept.\n\nOptional note for the baseline history:`, "");
+    if (note === null) return; // cancelled
+    setAccepting(true);
+    setAccepted(null);
+    const r = await fetch(`/api/comparisons/${props.comparisonId}/accept`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, note }) });
+    const d = await r.json().catch(() => ({}));
+    setAccepting(false);
+    if (!r.ok) return setAccepted({ ok: false, text: d.error ?? `Request failed (${r.status})` });
+    setAccepted({ ok: true, text: `Baseline v${d.version} created: ${d.summary}.${d.skipped?.length ? ` ${d.skipped.length} page(s) skipped because they could not be captured in this comparison.` : ""}` });
+  };
+
   const review = async (c: Change, reviewStatus: Change["reviewStatus"], alwaysIgnore = false) => {
     const note = reviewStatus === "flagged" ? prompt("Note for this flag (optional):") ?? undefined : undefined;
     const r = await fetch(`/api/changes/${c.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reviewStatus, alwaysIgnore, note }) });
@@ -71,14 +85,18 @@ export default function ComparisonView(props: {
 
   return (
     <div className="space-y-5">
-      <section>
-        <div className="mb-2 flex items-center gap-3">
-          <h2 className="font-semibold">Page-wise summary</h2>
+      <Section
+        n={2}
+        title="Page-wise summary"
+        subtitle="One row per page and device – open its changes, download its PDF or compare it side by side"
+        color="violet"
+        actions={
           <select aria-label="Pages shown" className="input w-auto py-1 text-xs" value={pageFilter} onChange={(e) => setPageFilter(e.target.value as "all" | "changed")}>
             <option value="changed">Changed / problem pages</option>
             <option value="all">All pages</option>
           </select>
-        </div>
+        }
+      >
         <PaginatedTable
           label="page views"
           headers={["Page", "Device", "Status", "Changes", "Severity", "Visual diff", ""]}
@@ -94,9 +112,14 @@ export default function ComparisonView(props: {
                 <td className="space-x-1 whitespace-nowrap">{(["critical", "high", "medium", "low"] as const).map((s) => (p.bySeverity[s] ? <span key={s} className="text-xs"><SeverityBadge severity={s} /> {p.bySeverity[s]}</span> : null))}</td>
                 <td>{p.visualDiffPercent !== null ? `${p.visualDiffPercent.toFixed(2)}%` : "—"}</td>
                 <td className="space-x-1 whitespace-nowrap text-right">
-                  {p.changeCount > 0 && <button className="btn py-0.5 text-xs" onClick={() => setF({ ...f, url: p.urlKey, device: p.device })}>Show</button>}
+                  {p.changeCount > 0 && (
+                    <button type="button" className="pill pill-indigo" title="Show this page's changes below" onClick={() => { setF({ ...f, url: p.urlKey, device: p.device }); document.getElementById("detected-changes")?.scrollIntoView({ behavior: "smooth" }); }}>
+                      👁 Show
+                    </button>
+                  )}
+                  {p.changeCount > 0 && <a className="pill pill-rose" href={`/api/comparisons/${props.comparisonId}/report?format=pdf&page=${encodeURIComponent(p.urlKey)}&device=${p.device}`} title="PDF report for just this page">⬇ PDF</a>}
                   {p.baselinePageId && p.currentPageId && (
-                    <Link className="btn py-0.5 text-xs" href={`/explorer?website=${props.websiteId}&run=${props.baselineRunId}&compare=${props.currentRunId}&url=${encodeURIComponent(p.urlKey)}&device=${p.device}`}>Side by side</Link>
+                    <Link className="pill pill-sky" title="Open the side-by-side comparison of this page" href={`/explorer?website=${props.websiteId}&run=${props.baselineRunId}&compare=${props.currentRunId}&url=${encodeURIComponent(p.urlKey)}&device=${p.device}&focus=compare`}>⇆ Side by side</Link>
                   )}
                 </td>
               </>
@@ -104,37 +127,63 @@ export default function ComparisonView(props: {
           }))}
           empty={<div className="p-2 text-center text-sm text-gray-500">No pages to show.</div>}
         />
-      </section>
+      </Section>
 
-      <section>
-        <h2 className="mb-1 font-semibold">Detected changes</h2>
-        <p className="mb-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600">
+      <div id="detected-changes" className="scroll-mt-4">
+      <Section
+        n={3}
+        title="Detected changes"
+        subtitle="Before / now pictures with the difference boxed – review each change"
+        color="amber"
+        actions={
+          <button
+            type="button"
+            className="pill pill-lg pill-solid-emerald"
+            disabled={accepting}
+            onClick={() => accept({ mode: "confirmed" }, "the confirmed pages")}
+            title="New baseline version in which every page whose changes are all marked Confirmed uses this comparison's capture"
+          >
+            {accepting ? "Updating baseline…" : "✓ Accept confirmed pages into baseline"}
+          </button>
+        }
+      >
+        {accepted && (
+          <div className={`mb-3 rounded-xl border px-3 py-2 text-sm ${accepted.ok ? "border-emerald-200 bg-emerald-50 text-emerald-900" : "border-rose-200 bg-rose-50 text-rose-900"}`}>
+            {accepted.text}{" "}
+            {accepted.ok && <Link className="font-semibold underline" href={`/websites/${props.websiteId}`}>View baseline history →</Link>}
+          </div>
+        )}
+        <p className="flex flex-wrap gap-x-4 gap-y-1 rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-600 ring-1 ring-slate-100">
           {(["critical", "high", "medium", "low"] as const).map((s) => (
             <span key={s} className="flex items-center gap-1"><SeverityBadge severity={s} /> {SEVERITY_MEANING[s].split(" – ")[1]}</span>
           ))}
           <span><span className="font-semibold text-red-600">Red box</span> = changed or missing · <span className="font-semibold text-green-600">Green box</span> = new</span>
         </p>
-        <div className="mb-3 flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 rounded-xl bg-indigo-50/50 p-3 ring-1 ring-indigo-100">
+          <span className="text-xs font-semibold tracking-wide text-indigo-800 uppercase">Filter</span>
           {sel("device", ["desktop", "mobile"], "Device")}
           {sel("category", CATEGORIES, "Category")}
           {sel("severity", ["critical", "high", "medium", "low"], "Severity")}
           {sel("review", ["pending", "confirmed", "ignored", "flagged"], "Review")}
           <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={f.includeIgnored} onChange={(e) => setF({ ...f, includeIgnored: e.target.checked })} /> include ignored</label>
-          {f.url && <button className="btn text-xs" onClick={() => setF({ ...f, url: "", device: "" })}>Page: {shortUrl(f.url, props.baseUrl)} ✕</button>}
+          {f.url && <button type="button" className="pill pill-violet" onClick={() => setF({ ...f, url: "", device: "" })}>Page: {shortUrl(f.url, props.baseUrl)} ✕</button>}
           <span className="ml-auto text-sm text-gray-500">{loading ? "Loading…" : `${changes.length} change(s)`}</span>
         </div>
         {!loading && changes.length === 0 && <div className="card p-6 text-center text-sm text-gray-500">No changes match these filters.</div>}
         <div className="space-y-4">
           {grouped.map(([key, list]) => (
-            <PageGroup key={key} list={list} numberOf={numberOf} onReview={review} websiteId={props.websiteId} baselineRunId={props.baselineRunId} />
+            <PageGroup key={key} list={list} numberOf={numberOf} onReview={review} websiteId={props.websiteId} baselineRunId={props.baselineRunId} comparisonId={props.comparisonId}
+              pageStatus={props.pages.find((p) => p.urlKey === list[0].urlKey && p.device === list[0].device)?.status}
+              accepting={accepting} onAccept={(k) => accept({ urlKeys: [k] }, "this page")} />
           ))}
         </div>
         {changes.length > PAGE_SIZE && (
           <div className="card mt-4">
-            <Pager page={changePage} total={changes.length} onChange={(p) => { setChangePage(p); window.scrollTo({ top: 0, behavior: "smooth" }); }} label="changes" />
+            <Pager page={changePage} total={changes.length} onChange={(p) => { setChangePage(p); document.getElementById("detected-changes")?.scrollIntoView({ behavior: "smooth" }); }} label="changes" />
           </div>
         )}
-      </section>
+      </Section>
+      </div>
     </div>
   );
 }
@@ -145,7 +194,7 @@ const isLoadFailure = (c: Change) => c.category === "page" && /could not be load
 const regionBoxes = (c: Change): Box[] => (c.evidence.regions ?? []).map((r) => [r.x, r.y, r.width, r.height] as Box);
 
 /** All changes for one page + device, with an optional whole-page before | now overview. */
-function PageGroup({ list, numberOf, onReview, websiteId, baselineRunId }: { list: Change[]; numberOf: Map<number, number>; onReview: ReviewFn; websiteId: number; baselineRunId: number }) {
+function PageGroup({ list, numberOf, onReview, websiteId, baselineRunId, comparisonId, pageStatus, accepting, onAccept }: { list: Change[]; numberOf: Map<number, number>; onReview: ReviewFn; websiteId: number; baselineRunId: number; comparisonId: number; pageStatus?: string; accepting: boolean; onAccept: (urlKey: string) => void }) {
   const [overview, setOverview] = useState(false);
   const first = list[0];
   const ev = first.evidence;
@@ -167,16 +216,34 @@ function PageGroup({ list, numberOf, onReview, websiteId, baselineRunId }: { lis
     /* keep */
   }
   return (
-    <div className="card">
-      <div className="flex flex-wrap items-center gap-2 border-b border-gray-100 px-4 py-3 text-sm">
+    <div className="overflow-hidden rounded-xl border border-slate-200 border-l-4 border-l-violet-400 bg-white shadow-sm">
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 bg-slate-50 px-4 py-3 text-sm">
         <div className="min-w-0">
           <div className="font-semibold text-slate-900">{pageName}</div>
           <a href={first.url} target="_blank" rel="noreferrer" className="text-xs break-all text-blue-700 hover:underline">{first.url}</a>
         </div>
         <span className="badge bg-gray-100 text-gray-700">{first.device}</span>
         <span className="text-xs text-slate-500">{list.length} change(s) shown</span>
+        <a
+          href={`/api/comparisons/${comparisonId}/report?format=pdf&page=${encodeURIComponent(first.urlKey)}&device=${first.device}`}
+          title="PDF report for just this page (screenshots, URL and every mismatch)"
+          className="pill pill-rose ml-auto"
+        >
+          ⬇ PDF for this page
+        </a>
+        {pageStatus !== "crawl_failed" && pageStatus !== "not_checked" && (
+          <button
+            type="button"
+            className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold shadow-sm ring-1 transition hover:-translate-y-0.5 ${pageStatus === "removed" ? "bg-rose-50 text-rose-700 ring-rose-200" : "bg-emerald-50 text-emerald-700 ring-emerald-200"}`}
+            disabled={accepting}
+            onClick={() => onAccept(first.urlKey)}
+            title={pageStatus === "removed" ? "The page is gone (404/410) – remove it from the baseline" : "These changes are correct – use this page's new capture in the baseline"}
+          >
+            {pageStatus === "removed" ? "✓ Remove page from baseline" : "✓ Accept into baseline"}
+          </button>
+        )}
         {canOverview && (
-          <button type="button" className="btn ml-auto py-1 text-xs" onClick={() => setOverview(!overview)}>
+          <button type="button" className="pill pill-violet" onClick={() => setOverview(!overview)}>
             {overview ? "Hide whole page" : "Show whole page (before | now)"}
           </button>
         )}
@@ -301,12 +368,12 @@ function RetryPage({ c, websiteId, baselineRunId }: { c: Change; websiteId: numb
     return (
       <span className="space-y-1">
         <span className="block text-green-800">{state.msg}</span>
-        <Link className="btn-primary text-xs" href={`/explorer?website=${websiteId}&run=${baselineRunId}&compare=${state.runId}&url=${encodeURIComponent(c.urlKey)}&device=${c.device}`}>Compare side by side →</Link>
+        <Link className="pill pill-lg pill-solid-sky" href={`/explorer?website=${websiteId}&run=${baselineRunId}&compare=${state.runId}&url=${encodeURIComponent(c.urlKey)}&device=${c.device}&focus=compare`}>⇆ Compare side by side →</Link>
       </span>
     );
   return (
     <span className="space-y-1">
-      <button type="button" className="btn-primary text-xs" onClick={retry} disabled={state.status === "running"}>
+      <button type="button" className="pill pill-lg pill-solid-sky" onClick={retry} disabled={state.status === "running"}>
         {state.status === "running" ? "Checking…" : "Retry this page"}
       </button>
       {state.msg && <span className={`block text-xs ${state.status === "error" ? "text-red-700" : "text-slate-600"}`}>{state.msg}</span>}
@@ -343,11 +410,11 @@ function ChangeItem({ c, no, onReview, websiteId, baselineRunId }: { c: Change; 
       <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
         {c.reviewNote && <span className="text-purple-800">Note: {c.reviewNote}</span>}
         <span className="ml-auto flex flex-wrap gap-1">
-          <button className="btn py-0.5 text-xs" title="This change is real / expected" onClick={() => onReview(c, "confirmed")}>Confirm</button>
-          <button className="btn py-0.5 text-xs" title="Not a problem – hide it in this comparison" onClick={() => onReview(c, "ignored")}>Ignore</button>
-          <button className="btn py-0.5 text-xs" title="Ignore this exact change in future comparisons too" onClick={() => onReview(c, "ignored", true)}>Always ignore</button>
-          <button className="btn py-0.5 text-xs" title="Needs attention – add a note" onClick={() => onReview(c, "flagged")}>Flag</button>
-          {c.reviewStatus !== "pending" && <button className="btn py-0.5 text-xs" onClick={() => onReview(c, "pending")}>Reset</button>}
+          <button className="pill pill-emerald" title="This change is real / expected" onClick={() => onReview(c, "confirmed")}>✓ Confirm</button>
+          <button className="pill pill-slate" title="Not a problem – hide it in this comparison" onClick={() => onReview(c, "ignored")}>Ignore</button>
+          <button className="pill pill-amber" title="Ignore this exact change in future comparisons too" onClick={() => onReview(c, "ignored", true)}>Always ignore</button>
+          <button className="pill pill-violet" title="Needs attention – add a note" onClick={() => onReview(c, "flagged")}>⚑ Flag</button>
+          {c.reviewStatus !== "pending" && <button className="pill pill-slate" onClick={() => onReview(c, "pending")}>↺ Reset</button>}
         </span>
       </div>
 

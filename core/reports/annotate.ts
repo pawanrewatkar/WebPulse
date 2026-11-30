@@ -41,7 +41,7 @@ export async function annotateFullPage(png: Buffer, marks: AnnotateMark[], width
   const outW = Math.round(W * scale);
   const outH = Math.min(Math.round(H * scale), maxHeight);
   const base = await sharp(png).resize({ width: outW }).extract({ left: 0, top: 0, width: outW, height: outH }).toBuffer();
-  return sharp(base).composite([{ input: overlaySvg(outW, outH, marks, scale, 0, 0) }]).jpeg({ quality: 72 }).toBuffer();
+  return sharp(base).composite([{ input: overlaySvg(outW, outH, marks, scale, 0, 0) }]).jpeg({ quality: 82 }).toBuffer();
 }
 
 /** Window around `focus` (or the top of the page) with the marks outlined, scaled to at most `width` px. JPEG. */
@@ -67,5 +67,5 @@ export async function annotateCrop(png: Buffer, focus: Box | null, marks: Annota
   const outW = Math.round(rw * scale);
   const outH = Math.round(rh * scale);
   const base = await sharp(png).extract({ left: rx, top: ry, width: rw, height: rh }).resize({ width: outW, height: outH }).toBuffer();
-  return sharp(base).composite([{ input: overlaySvg(outW, outH, marks, scale, rx, ry) }]).jpeg({ quality: 78 }).toBuffer();
+  return sharp(base).composite([{ input: overlaySvg(outW, outH, marks, scale, rx, ry) }]).jpeg({ quality: 85 }).toBuffer();
 }

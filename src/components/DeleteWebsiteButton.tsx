@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { useLockBodyScroll } from "@/lib/useLockBodyScroll";
 
 /** Permanently deletes a website after the user types its exact name. */
 export default function DeleteWebsiteButton(props: { websiteId: number; name: string; baselines: number; comparisons: number; busy: boolean }) {
@@ -11,6 +12,7 @@ export default function DeleteWebsiteButton(props: { websiteId: number; name: st
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const matches = typed.trim() === props.name.trim();
+  useLockBodyScroll(open);
 
   async function del() {
     setError(null);

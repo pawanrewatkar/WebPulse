@@ -143,6 +143,12 @@ const MIGRATIONS: string[] = [
     beat_at TEXT NOT NULL
   );
   `,
+  /* 2: partial baseline updates – version lineage, notes and per-page origin */ `
+  ALTER TABLE crawl_runs ADD COLUMN parent_run_id INTEGER;
+  ALTER TABLE crawl_runs ADD COLUMN note TEXT;
+  ALTER TABLE crawl_runs ADD COLUMN update_info TEXT;
+  ALTER TABLE pages ADD COLUMN source_run_id INTEGER;
+  `
 ];
 
 const now = () => new Date().toISOString();
@@ -185,6 +191,9 @@ function toRun(r: Row): CrawlRun {
     createdAt: r.created_at,
     startedAt: r.started_at ?? null,
     finishedAt: r.finished_at ?? null,
+    parentRunId: r.parent_run_id ?? null,
+    note: r.note ?? null,
+    updateInfo: j(r.update_info, null),
   };
 }
 function toPage(r: Row): PageCapture {
@@ -209,6 +218,7 @@ function toPage(r: Row): PageCapture {
     loadMs: r.load_ms ?? null,
     attempts: r.attempts,
     capturedAt: r.captured_at,
+    sourceRunId: r.source_run_id ?? null,
   };
 }
 function toComparison(r: Row): Comparison {
@@ -383,7 +393,7 @@ export class SqliteRepository implements Repository {
   }
 
   // ---------------- Runs ----------------
-  async createRun(input: { websiteId: number; kind: CrawlRun["kind"]; label?: string | null; devices: string[]; jobId?: number | null; settingsSnapshot: any }) {
+  async createRun(input: { websiteId: number; kind: CrawlRun["kind"]; label?: string | null; devices: string[]; jobId?: number | null; settingsSnapshot: any; parentRunId?: number | null; note?: string | null }) {
     const id = this.db.transaction(() => {
       let version: number | null = null;
       if (input.kind === "baseline") {
@@ -394,10 +404,10 @@ export class SqliteRepository implements Repository {
       }
       const info = this.db
         .prepare(
-          `INSERT INTO crawl_runs (website_id, kind, version, label, status, devices, settings_snapshot, job_id, created_at)
-           VALUES (?, ?, ?, ?, 'queued', ?, ?, ?, ?)`,
+          `INSERT INTO crawl_runs (website_id, kind, version, label, status, devices, settings_snapshot, job_id, created_at, parent_run_id, note)
+           VALUES (?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?)`,
         )
-        .run(input.websiteId, input.kind, version, input.label ?? null, JSON.stringify(input.devices), JSON.stringify(input.settingsSnapshot), input.jobId ?? null, now());
+        .run(input.websiteId, input.kind, version, input.label ?? null, JSON.stringify(input.devices), JSON.stringify(input.settingsSnapshot), input.jobId ?? null, now(), input.parentRunId ?? null, input.note ?? null);
       return Number(info.lastInsertRowid);
     })();
     return (await this.getRun(id))!;
@@ -405,8 +415,8 @@ export class SqliteRepository implements Repository {
   async updateRun(id: number, patch: Record<string, unknown>) {
     const { sets, params } = buildSet(
       patch,
-      { status: "status", stats: "stats", error: "error", startedAt: "started_at", finishedAt: "finished_at", label: "label" },
-      ["stats"],
+      { status: "status", stats: "stats", error: "error", startedAt: "started_at", finishedAt: "finished_at", label: "label", note: "note", updateInfo: "update_info" },
+      ["stats", "updateInfo"],
     );
     if (!sets.length) return;
     this.db.prepare(`UPDATE crawl_runs SET ${sets.join(", ")} WHERE id = @id`).run({ ...params, id });
@@ -427,22 +437,49 @@ export class SqliteRepository implements Repository {
     this.db
       .prepare(
         `INSERT INTO pages (run_id, url, url_key, device, status, http_status, final_url, error, title, screenshot_path, thumb_path,
-           dom_path, data_path, screenshot_width, screenshot_height, content_hash, load_ms, attempts, captured_at)
+           dom_path, data_path, screenshot_width, screenshot_height, content_hash, load_ms, attempts, captured_at, source_run_id)
          VALUES (@runId, @url, @urlKey, @device, @status, @httpStatus, @finalUrl, @error, @title, @screenshotPath, @thumbPath,
-           @domPath, @dataPath, @screenshotWidth, @screenshotHeight, @contentHash, @loadMs, @attempts, @capturedAt)
+           @domPath, @dataPath, @screenshotWidth, @screenshotHeight, @contentHash, @loadMs, @attempts, @capturedAt, @sourceRunId)
          ON CONFLICT (run_id, url_key, device) DO UPDATE SET
            status = excluded.status, http_status = excluded.http_status, final_url = excluded.final_url, error = excluded.error,
            title = excluded.title, screenshot_path = excluded.screenshot_path, thumb_path = excluded.thumb_path,
            dom_path = excluded.dom_path, data_path = excluded.data_path, screenshot_width = excluded.screenshot_width,
            screenshot_height = excluded.screenshot_height, content_hash = excluded.content_hash, load_ms = excluded.load_ms,
-           attempts = excluded.attempts, captured_at = excluded.captured_at`,
+           attempts = excluded.attempts, captured_at = excluded.captured_at, source_run_id = excluded.source_run_id`,
       )
-      .run(p);
+      .run({ ...p, sourceRunId: p.sourceRunId ?? null });
     const r = this.db.prepare("SELECT * FROM pages WHERE run_id = ? AND url_key = ? AND device = ?").get(p.runId, p.urlKey, p.device) as Row;
     return toPage(r);
   }
   async listPages(runId: number) {
     return this.db.prepare("SELECT * FROM pages WHERE run_id = ? ORDER BY url_key, device").all(runId).map((r) => toPage(r as Row));
+  }
+  async copyPagesToRun(targetRunId: number, pageIds: number[]) {
+    // Carries captures over unchanged (same stored files) and remembers the version they were originally captured in.
+    const stmt = this.db.prepare(
+      `INSERT INTO pages (run_id, url, url_key, device, status, http_status, final_url, error, title, screenshot_path, thumb_path,
+         dom_path, data_path, screenshot_width, screenshot_height, content_hash, load_ms, attempts, captured_at, source_run_id)
+       SELECT ?, url, url_key, device, status, http_status, final_url, error, title, screenshot_path, thumb_path,
+         dom_path, data_path, screenshot_width, screenshot_height, content_hash, load_ms, attempts, captured_at, COALESCE(source_run_id, run_id)
+       FROM pages WHERE id = ?
+       ON CONFLICT (run_id, url_key, device) DO UPDATE SET
+         status = excluded.status, http_status = excluded.http_status, final_url = excluded.final_url, error = excluded.error,
+         title = excluded.title, screenshot_path = excluded.screenshot_path, thumb_path = excluded.thumb_path,
+         dom_path = excluded.dom_path, data_path = excluded.data_path, screenshot_width = excluded.screenshot_width,
+         screenshot_height = excluded.screenshot_height, content_hash = excluded.content_hash, load_ms = excluded.load_ms,
+         attempts = excluded.attempts, captured_at = excluded.captured_at, source_run_id = excluded.source_run_id`,
+    );
+    this.db.transaction(() => {
+      for (const id of pageIds) stmt.run(targetRunId, id);
+    })();
+  }
+  async deletePage(id: number) {
+    this.db.prepare("DELETE FROM pages WHERE id = ?").run(id);
+  }
+  async copyLinkChecks(fromRunId: number, toRunId: number) {
+    this.db
+      .prepare("INSERT OR REPLACE INTO link_checks (run_id, url, status, ok, error) SELECT ?, url, status, ok, error FROM link_checks WHERE run_id = ?")
+      .run(toRunId, fromRunId);
   }
   async getPage(id: number) {
     const r = this.db.prepare("SELECT * FROM pages WHERE id = ?").get(id) as Row | undefined;

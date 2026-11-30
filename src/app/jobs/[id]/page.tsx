@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getRepo } from "@core/db";
 import JobProgress from "@/components/JobProgress";
-import { PageHeader } from "@/components/ui";
+import { PageHeader, Section } from "@/components/ui";
 import { fmtDate } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
@@ -19,9 +19,9 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
         title={`${JOB_TYPE_LABEL[job.type] ?? job.type} – ${website?.name ?? "deleted website"} – ${fmtDate(job.createdAt)}`}
         subtitle={website ? <Link className="hover:underline" href={`/websites/${website.id}`}>Open {website.name}</Link> : undefined}
       />
-      <div className="card p-5">
+      <Section title="Progress & log" subtitle="Live status of this job and every step the worker recorded" color="slate">
         <JobProgress jobId={job.id} showLogs refreshOnDone={false} />
-      </div>
+      </Section>
     </div>
   );
 }

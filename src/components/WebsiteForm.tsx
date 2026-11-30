@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { Website } from "@core/types";
+import { Section } from "./ui";
 
 type Mode = { kind: "create" } | { kind: "edit"; website: Website };
 
@@ -117,6 +118,10 @@ export default function WebsiteForm({ mode }: { mode: Mode }) {
     const data = await res.json().catch(() => ({}));
     setSaving(false);
     if (!res.ok) return setError(friendly(data.error ?? `Request failed (${res.status})`));
+    if (mode.kind === "create") {
+      // A new website always starts with its first baseline capture.
+      await fetch(`/api/websites/${data.website.id}/baseline`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ setActive: true }) }).catch(() => {});
+    }
     router.push(`/websites/${data.website.id}`);
     router.refresh();
   }
@@ -147,8 +152,8 @@ export default function WebsiteForm({ mode }: { mode: Mode }) {
   return (
     <form onSubmit={submit} className="space-y-5">
       {/* 1. Website */}
-      <section className="card space-y-4 p-5">
-        <h2 className="flex items-center gap-2 font-semibold"><span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-linear-to-br from-indigo-500 to-violet-600 text-xs font-bold text-white shadow-sm">1</span>Website</h2>
+      <Section n={1} title="Website" subtitle="Name, address and which devices to check" color="indigo">
+
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
             <label className="label" htmlFor="name">Name</label>
@@ -172,11 +177,11 @@ export default function WebsiteForm({ mode }: { mode: Mode }) {
           ))}
         </div>
         {check("High-resolution screenshots (recommended)", highResScreenshots, setHighResScreenshots, "Captured at 2× sharpness so even small text stays readable when you zoom in. Files are about 3–4× larger.")}
-      </section>
+      </Section>
 
       {/* 2. Access */}
-      <section className="card space-y-4 p-5">
-        <h2 className="flex items-center gap-2 font-semibold"><span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-linear-to-br from-indigo-500 to-violet-600 text-xs font-bold text-white shadow-sm">2</span>Access</h2>
+      <Section n={2} title="Access" subtitle="Is the website public, or does it need a login?" color="violet">
+
         <div className="flex flex-wrap gap-5 text-sm">
           <label className="flex items-center gap-2"><input type="radio" name="access" checked={access === "public"} onChange={() => setAccess("public")} /> Public website</label>
           <label className="flex items-center gap-2"><input type="radio" name="access" checked={access === "login"} onChange={() => setAccess("login")} /> Requires login</label>
@@ -218,17 +223,17 @@ export default function WebsiteForm({ mode }: { mode: Mode }) {
             </details>
           </div>
         )}
-      </section>
+      </Section>
 
       {/* 3. Pages */}
-      <section className="card space-y-4 p-5">
-        <h2 className="flex items-center gap-2 font-semibold"><span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-linear-to-br from-indigo-500 to-violet-600 text-xs font-bold text-white shadow-sm">3</span>Pages to check</h2>
+      <Section n={3} title="Pages to check" subtitle="Which pages of the website are captured" color="sky">
+
         <div className="space-y-2 text-sm">
           <label className="flex items-start gap-2">
             <input type="radio" name="scope" className="mt-1" checked={scope === "whole"} onChange={() => setScope("whole")} />
             <span>
               <strong>Whole website</strong>
-              <span className="block text-xs text-gray-500">Finds and checks every page it can reach (up to {WHOLE_SITE_PAGES.toLocaleString()} pages). Large sites can take a long time.</span>
+              <span className="block text-xs text-gray-500">Finds and checks every page it can reach (up to {WHOLE_SITE_PAGES.toLocaleString("en-US")} pages). Large sites can take a long time.</span>
             </span>
           </label>
           <label className="flex items-center gap-2">
@@ -256,14 +261,14 @@ export default function WebsiteForm({ mode }: { mode: Mode }) {
             <p className="mt-1 text-xs text-gray-500">One per line. Use * as a wildcard.</p>
           </div>
         </div>
-      </section>
+      </Section>
 
       {/* 4. Speed */}
-      <section className="card space-y-4 p-5">
-        <div>
-          <h2 className="flex items-center gap-2 font-semibold"><span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-linear-to-br from-indigo-500 to-violet-600 text-xs font-bold text-white shadow-sm">4</span>Crawl speed</h2>
-          <p className="text-xs text-gray-500">The defaults work for most websites.</p>
-        </div>
+      <Section n={4} title="Crawl speed" subtitle="The defaults work for most websites" color="emerald">
+
+
+
+
         <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-5">
           {speedField("depth", "Link depth", "Clicks away from home page", scope === "whole" ? { disabled: true, display: "All" } : {})}
           {speedField("delay", "Delay (sec)", "Pause between pages", { step: "0.1" })}
@@ -271,15 +276,19 @@ export default function WebsiteForm({ mode }: { mode: Mode }) {
           {speedField("retries", "Retries", "Extra tries if a page fails")}
           {speedField("settle", "Settle wait (sec)", "Wait for late content", { step: "0.05" })}
         </div>
-      </section>
+      </Section>
 
       {/* 5. Optional ignore rules */}
-      <details className="card p-5" open>
-        <summary className="cursor-pointer font-semibold">
-          <span className="inline-flex items-center gap-2"><span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-linear-to-br from-indigo-500 to-violet-600 text-xs font-bold text-white shadow-sm">5</span>Ignore changing content</span> <span className="font-normal text-gray-500">(optional)</span>
-          <span className="block text-xs font-normal text-gray-500">Use this if parts of the site change on every visit (chat widgets, carousels, live counters) and keep showing up as changes.</span>
+      <details className="overflow-hidden rounded-2xl border border-slate-200 border-t-4 border-t-rose-400 bg-white shadow-sm shadow-indigo-100" open>
+        <summary className="flex cursor-pointer items-center gap-3 border-b border-slate-100 bg-linear-to-r from-rose-50/80 to-white px-5 py-3">
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-linear-to-br from-rose-500 to-pink-600 text-sm font-bold text-white shadow-sm">5</span>
+          <span className="min-w-0">
+            <span className="block text-base font-semibold text-slate-900">Ignore changing content <span className="font-normal text-slate-500">(optional)</span></span>
+            <span className="block text-xs font-normal text-slate-500">Use this if parts of the site change on every visit (chat widgets, carousels, live counters) and keep showing up as changes.</span>
+          </span>
         </summary>
-        <div className="mt-4 space-y-3">
+        <div className="p-5">
+        <div className="space-y-3">
           {check("Dates, times, ads, cookie banners and animations (recommended)", builtInNoiseFilters, setBuiltInNoiseFilters)}
           {check("Random “related products / related posts” blocks (recommended)", ignoreRelatedContent, setIgnoreRelatedContent, "Shop and blog widgets that show different items on every visit")}
           {check("Image sliders & carousels", ignoreSliders, setIgnoreSliders, "Sliders are already stopped on their first slide before each screenshot. Tick this only if a slider still shows up as a change – the whole slider is then ignored.")}
@@ -297,11 +306,12 @@ export default function WebsiteForm({ mode }: { mode: Mode }) {
             <p className="mt-1 text-xs text-gray-500">One per line. Use * as a wildcard.</p>
           </div>
         </div>
+        </div>
       </details>
 
       {error && <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</div>}
       <div className="flex gap-2">
-        <button className="btn-primary" disabled={saving}>{saving ? "Saving…" : mode.kind === "create" ? "Create website" : "Save settings"}</button>
+        <button className="btn-primary" disabled={saving}>{saving ? "Saving…" : mode.kind === "create" ? "Create website & save baseline" : "Save settings"}</button>
         <button type="button" className="btn" onClick={() => router.back()}>Cancel</button>
       </div>
     </form>

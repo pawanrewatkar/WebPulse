@@ -25,6 +25,19 @@ export function fmtDateTime(iso: string): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}-${p(d.getMinutes())}`;
 }
 
+/** "Updated from v2: 3 updated, 1 added – note" for partial versions, "Full capture" otherwise. */
+export function versionHistoryText(run: CrawlRun): string {
+  if (!run.updateInfo) return `Full capture of the website${run.label && !/^Baseline v\d+$/.test(run.label) ? ` – ${run.label}` : ""}`;
+  const i = run.updateInfo;
+  const parts = [
+    i.updated.length && `${i.updated.length} updated`,
+    i.added.length && `${i.added.length} added`,
+    i.removed.length && `${i.removed.length} removed`,
+    i.kept.length && `${i.kept.length} could not be captured (previous kept)`,
+  ].filter(Boolean);
+  return `Updated from v${i.basedOnVersion}: ${parts.join(", ") || "no page changes"}${run.note ? ` – “${run.note}”` : ""}`;
+}
+
 export function runLabel(run: CrawlRun): string {
   if (run.kind === "baseline") return `Baseline v${run.version}`;
   return run.kind === "comparison" ? "Comparison check" : "Manual capture";
@@ -174,7 +187,12 @@ async function indexWorkbook(plan: ExportPage[], website: Website, run: CrawlRun
   });
   ws.views = [{ state: "frozen", ySplit: 1 }];
   const info = wb.addWorksheet("About");
-  info.addRows([["Website", website.name], ["Base URL", website.baseUrl], ["Version", runLabel(run)], ["Captured", run.finishedAt ?? run.createdAt], ["Pages", plan.length]]);
+  info.addRows([["Website", website.name], ["Base URL", website.baseUrl], ["Version", runLabel(run)], ["Version details", versionHistoryText(run)], ["Captured", run.finishedAt ?? run.createdAt], ["Pages", plan.length]]);
+  if (run.updateInfo) {
+    for (const u of run.updateInfo.updated) info.addRow(["Updated page", u]);
+    for (const u of run.updateInfo.added) info.addRow(["Added page", u]);
+    for (const u of run.updateInfo.removed) info.addRow(["Removed page", u]);
+  }
   info.getColumn(1).width = 14;
   info.getColumn(2).width = 60;
   return Buffer.from(await wb.xlsx.writeBuffer());
@@ -192,7 +210,7 @@ function indexHtml(plan: ExportPage[], website: Website, run: CrawlRun): string 
     .join("\n");
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(website.name)} – ${esc(runLabel(run))}</title>
 <style>body{font-family:Arial,Helvetica,sans-serif;margin:24px;color:#111}h1{font-size:20px}table{border-collapse:collapse;width:100%;font-size:13px}th,td{border-bottom:1px solid #e5e7eb;padding:6px 8px;text-align:left;vertical-align:top}th{background:#eef2ff}a{color:#4338ca}</style></head>
-<body><h1>${esc(website.name)} – ${esc(runLabel(run))}</h1><p>${esc(website.baseUrl)} · captured ${esc(new Date(run.finishedAt ?? run.createdAt).toLocaleString("en-GB"))} · ${plan.length} page(s)</p>
+<body><h1>${esc(website.name)} – ${esc(runLabel(run))}</h1><p>${esc(website.baseUrl)} · captured ${esc(new Date(run.finishedAt ?? run.createdAt).toLocaleString("en-GB"))} · ${plan.length} page(s)</p><p><strong>Version details:</strong> ${esc(versionHistoryText(run))}</p>
 <table><thead><tr><th>#</th><th>Page name</th><th>URL</th><th>Device</th><th>HTTP</th><th>Captured</th><th>Screenshot</th></tr></thead><tbody>
 ${rows}
 </tbody></table></body></html>`;

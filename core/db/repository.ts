@@ -1,4 +1,5 @@
 import type {
+  BaselineUpdateInfo,
   Change,
   ChangeCategory,
   Comparison,
@@ -46,8 +47,8 @@ export interface Repository {
   deleteWebsite(id: number): Promise<{ runIds: number[]; comparisonIds: number[]; pageIds: number[] }>;
 
   // Crawl runs (baselines, comparison crawls, ad-hoc captures)
-  createRun(input: { websiteId: number; kind: RunKind; label?: string | null; devices: Device[]; jobId?: number | null; settingsSnapshot: WebsiteSettings }): Promise<CrawlRun>;
-  updateRun(id: number, patch: { status?: RunStatus; stats?: RunStats; error?: string | null; startedAt?: string; finishedAt?: string; label?: string | null }): Promise<void>;
+  createRun(input: { websiteId: number; kind: RunKind; label?: string | null; devices: Device[]; jobId?: number | null; settingsSnapshot: WebsiteSettings; parentRunId?: number | null; note?: string | null }): Promise<CrawlRun>;
+  updateRun(id: number, patch: { status?: RunStatus; stats?: RunStats; error?: string | null; startedAt?: string; finishedAt?: string; label?: string | null; note?: string | null; updateInfo?: BaselineUpdateInfo | null }): Promise<void>;
   getRun(id: number): Promise<CrawlRun | null>;
   listRuns(websiteId: number, kind?: RunKind): Promise<CrawlRun[]>;
 
@@ -55,6 +56,10 @@ export interface Repository {
   savePage(page: Omit<PageCapture, "id">): Promise<PageCapture>;
   listPages(runId: number): Promise<PageCapture[]>;
   getPage(id: number): Promise<PageCapture | null>;
+  /** Copies existing captures (same stored files) into another run, replacing captures of the same page/device. */
+  copyPagesToRun(targetRunId: number, pageIds: number[]): Promise<void>;
+  deletePage(id: number): Promise<void>;
+  copyLinkChecks(fromRunId: number, toRunId: number): Promise<void>;
 
   // Link checks
   saveLinkChecks(runId: number, checks: Omit<LinkCheck, "runId">[]): Promise<void>;

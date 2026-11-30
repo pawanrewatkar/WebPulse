@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { getRepo } from "@core/db";
-import { Empty, PageHeader, Stat, StatusBadge } from "@/components/ui";
+import { Empty, PageHeader, Section, Stat, StatusBadge } from "@/components/ui";
 import WorkerStatus from "@/components/WorkerStatus";
 import PaginatedTable from "@/components/Paginated";
 import { fmtDate } from "@/lib/format";
@@ -22,18 +22,20 @@ export default async function Dashboard() {
   const openChanges = comparisons.filter((c) => c.status === "completed").slice(0, 20).reduce((n, c) => n + (c.summary?.totalChanges ?? 0), 0);
 
   return (
-    <div>
+    <div className="space-y-6">
       <WorkerStatus />
       <PageHeader title="Dashboard" subtitle="Website QA on your schedule: save baselines, compare, review changes." actions={<Link href="/websites/new" className="btn-primary">+ Add website</Link>} />
-      <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4">
+      <Section title="Overview" subtitle="Totals across all your websites" color="sky">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label="Websites" value={websites.length} accent="indigo" />
         <Stat label="Comparisons" value={comparisons.length} accent="sky" />
         <Stat label="Changes (recent 20 runs)" value={openChanges} tone={openChanges ? "text-orange-700" : undefined} accent="amber" />
         <Stat label="Active jobs" value={jobs.filter((j) => j.status === "running" || j.status === "queued").length} accent="emerald" />
       </div>
+      </Section>
 
       {!websites.length && (
-        <div className="relative mb-6 overflow-hidden rounded-2xl bg-linear-to-br from-indigo-600 via-violet-600 to-fuchsia-500 p-6 text-white shadow-xl shadow-indigo-200">
+        <div className="relative overflow-hidden rounded-2xl bg-linear-to-br from-indigo-600 via-violet-600 to-fuchsia-500 p-6 text-white shadow-xl shadow-indigo-200">
           <div className="pointer-events-none absolute -top-16 -right-16 h-56 w-56 rounded-full bg-white/10" />
           <div className="pointer-events-none absolute -bottom-20 left-1/3 h-48 w-48 rounded-full bg-white/10" />
           <h2 className="text-xl font-bold">Get started in 3 steps</h2>
@@ -57,8 +59,9 @@ export default async function Dashboard() {
         </div>
       )}
 
-      <div className="mb-6">
+      <Section title="Your websites" subtitle="Active baseline, versions and latest comparison per website" color="indigo">
         <PaginatedTable
+          bare
           label="websites"
           headers={["Website", "Active baseline", "Versions", "Last comparison", "Changes"]}
           rows={rows.map(({ w, baselines, active, lastCmp }) => ({
@@ -90,9 +93,9 @@ export default async function Dashboard() {
             </Empty>
           }
         />
-      </div>
+      </Section>
 
-      <h2 className="mb-2 font-semibold">Recent jobs</h2>
+      <Section title="Recent jobs" subtitle="Latest baseline and comparison runs – click a message for its details and log" color="slate">
       <PaginatedTable
         label="jobs"
         headers={["Type", "Website", "Status", "Message", "Created"]}
@@ -109,7 +112,9 @@ export default async function Dashboard() {
           ),
         }))}
         empty={<Empty>No jobs yet.</Empty>}
+        bare
       />
+      </Section>
     </div>
   );
 }

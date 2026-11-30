@@ -2,6 +2,7 @@ import ExcelJS from "exceljs";
 import { getStorage } from "../storage";
 import { loadReportModel, PAGE_STATUS_TEXT, pageName, REVIEW_TEXT, stepsToVerify, type ReportModel } from "./model";
 import type { Change } from "../types";
+import { versionHistoryText } from "../export/screenshots";
 
 const SEVERITY_FILL: Record<string, string> = { critical: "FFFECACA", high: "FFFED7AA", medium: "FFFEF08A", low: "FFE5E7EB" };
 const MAX_EMBEDDED_IMAGES = 200;
@@ -51,6 +52,7 @@ function summarySheet(wb: ExcelJS.Workbook, m: ReportModel) {
     ["Website", m.website.name],
     ["Base URL", m.website.baseUrl],
     ["Baseline version", `v${m.baseline.version}${m.baseline.label ? ` – ${m.baseline.label}` : ""}`],
+    ["Baseline details", versionHistoryText(m.baseline)],
     ["Baseline captured", m.baseline.finishedAt ?? m.baseline.createdAt],
     ["Comparison date (current crawl)", m.current.finishedAt ?? m.current.createdAt],
     ["Current crawl status", `${m.current.status}${m.current.error ? ` – ${m.current.error}` : ""}`],

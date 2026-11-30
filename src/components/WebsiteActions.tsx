@@ -3,6 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import JobProgress from "./JobProgress";
+import { Section } from "./ui";
+import BaselineUpdateDialog, { type UpdateSuggestions } from "./BaselineUpdateDialog";
 
 interface BaselineOpt {
   id: number;
@@ -18,6 +20,9 @@ export default function WebsiteActions(props: {
   nextVersion: number;
   baselines: BaselineOpt[];
   activeJobId: number | null;
+  baseUrl: string;
+  activeVersion: number | null;
+  suggestions: UpdateSuggestions;
 }) {
   const router = useRouter();
   const [jobId, setJobId] = useState<number | null>(props.activeJobId);
@@ -26,6 +31,7 @@ export default function WebsiteActions(props: {
   const [label, setLabel] = useState("");
   const [baselineId, setBaselineId] = useState<number | "">(props.activeBaselineId ?? props.baselines[0]?.id ?? "");
   const [busy, setBusy] = useState(false);
+  const [updating, setUpdating] = useState(false);
 
   async function post(url: string, body: unknown) {
     setError(null);
@@ -46,28 +52,54 @@ export default function WebsiteActions(props: {
     post(`/api/websites/${props.websiteId}/baseline`, { label: label || undefined, setActive: true, confirmNewVersion: props.hasActiveBaseline });
 
   return (
-    <div className="card space-y-4 p-5">
+    <Section title="Baseline & comparison" subtitle="Keep the reference up to date and check the website for changes" color="violet">
       <div className="grid gap-4 md:grid-cols-2">
         <div className="space-y-2">
-          <h3 className="font-semibold">A. Save Website (baseline)</h3>
-          <p className="text-sm text-gray-600">Crawl all configured pages and store screenshots, content and DOM as baseline v{props.nextVersion}.</p>
-          <input className="input" placeholder={`Label (optional), e.g. "Release 2.4"`} value={label} onChange={(e) => setLabel(e.target.value)} />
-          <button
-            className="btn-primary"
-            disabled={busy || !!jobId}
-            onClick={() => (props.hasActiveBaseline ? setConfirming(true) : saveBaseline())}
-          >
-            Save Website
-          </button>
+          <h3 className="font-semibold">A. {props.hasActiveBaseline ? "Update baseline" : "Capture baseline"}</h3>
+          <p className="min-h-10 text-sm text-gray-600">
+            {props.hasActiveBaseline
+              ? "Capture the whole website again and make it the new reference. Previous versions stay in the history and can be restored."
+              : "This website has no baseline yet. Capture all configured pages (screenshots, content and DOM) as the reference."}
+          </p>
+          <input className="input" placeholder={`Note (optional), e.g. "Release 2.4"`} value={label} onChange={(e) => setLabel(e.target.value)} />
+          <div className="flex flex-wrap gap-2">
+            <button
+              className="btn-primary"
+              disabled={busy || !!jobId}
+              onClick={() => (props.hasActiveBaseline ? setConfirming(true) : saveBaseline())}
+            >
+              {props.hasActiveBaseline ? "Update baseline" : "Capture baseline"}
+            </button>
+            {props.activeBaselineId && (
+              <button className="btn" disabled={busy || !!jobId} onClick={() => setUpdating(true)} title="Re-capture only chosen pages into a new baseline version">
+                Update selected pages
+              </button>
+            )}
+          </div>
+          {updating && props.activeBaselineId && (
+            <BaselineUpdateDialog
+              websiteId={props.websiteId}
+              baseUrl={props.baseUrl}
+              activeBaselineId={props.activeBaselineId}
+              activeVersion={props.activeVersion}
+              suggestions={props.suggestions}
+              onClose={() => setUpdating(false)}
+              onStarted={(id) => {
+                setUpdating(false);
+                setJobId(id);
+                router.refresh();
+              }}
+            />
+          )}
         </div>
         <div className="space-y-2">
           <h3 className="font-semibold">B. Compare Website</h3>
-          <p className="text-sm text-gray-600">Recrawl the website now and compare it against a saved baseline.</p>
+          <p className="min-h-10 text-sm text-gray-600">Recrawl the website now and compare it against a saved baseline.</p>
           <select className="input" value={baselineId} onChange={(e) => setBaselineId(Number(e.target.value))} disabled={!props.baselines.length}>
             {!props.baselines.length && <option value="">No baselines yet</option>}
             {props.baselines.map((b) => (
               <option key={b.id} value={b.id}>
-                v{b.version} {b.label ? `– ${b.label}` : ""} ({new Date(b.createdAt).toLocaleDateString()}){b.id === props.activeBaselineId ? " · active" : ""}
+                v{b.version} {b.label ? `– ${b.label}` : ""} ({new Date(b.createdAt).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })}){b.id === props.activeBaselineId ? " · active" : ""}
               </option>
             ))}
           </select>
@@ -79,13 +111,13 @@ export default function WebsiteActions(props: {
 
       {confirming && (
         <div role="dialog" className="rounded-md border border-amber-300 bg-amber-50 p-4 text-sm">
-          <p className="font-medium text-amber-900">Create a new baseline version?</p>
+          <p className="font-medium text-amber-900">Update the baseline?</p>
           <p className="mt-1 text-amber-900">
-            This creates <strong>baseline v{props.nextVersion}</strong> and makes it the active baseline when it completes. Existing baseline versions are
-            <strong> not overwritten</strong> — they stay in history and can be restored at any time.
+            The whole website is captured again and becomes the new reference (saved as <strong>v{props.nextVersion}</strong>). The current version is
+            <strong> kept in history</strong> and can be restored at any time.
           </p>
           <div className="mt-3 flex gap-2">
-            <button className="btn-primary" onClick={saveBaseline} disabled={busy}>Yes, create v{props.nextVersion}</button>
+            <button className="btn-primary" onClick={saveBaseline} disabled={busy}>Yes, update baseline</button>
             <button className="btn" onClick={() => setConfirming(false)}>Cancel</button>
           </div>
         </div>
@@ -97,7 +129,7 @@ export default function WebsiteActions(props: {
           <button className="mt-2 text-xs text-gray-500 hover:underline" onClick={() => setJobId(null)}>Dismiss</button>
         </div>
       )}
-    </div>
+    </Section>
   );
 }
 

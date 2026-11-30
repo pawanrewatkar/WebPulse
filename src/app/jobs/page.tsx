@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { getRepo } from "@core/db";
-import { Empty, PageHeader, StatusBadge } from "@/components/ui";
+import { Empty, PageHeader, Section, StatusBadge } from "@/components/ui";
 import PaginatedTable from "@/components/Paginated";
 import WorkerStatus from "@/components/WorkerStatus";
 import { fmtDate } from "@/lib/format";
@@ -14,7 +14,9 @@ export default async function JobsPage() {
     <div>
       <WorkerStatus />
       <PageHeader title="Jobs" subtitle="Background crawl and comparison jobs processed by the worker." />
+      <Section title="All jobs" subtitle="Click a message to see the job details and full log" color="slate">
       <PaginatedTable
+        bare
         label="jobs"
         headers={["Type", "Website", "Status", "Progress", "Message", "Created", "Finished"]}
         rows={jobs.map((j) => ({
@@ -33,6 +35,7 @@ export default async function JobsPage() {
         }))}
         empty={<Empty>No jobs yet.</Empty>}
       />
+      </Section>
     </div>
   );
 }

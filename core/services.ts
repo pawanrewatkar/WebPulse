@@ -2,7 +2,9 @@ import { z } from "zod";
 import { getRepo } from "./db";
 import { getStorage, storageKeys } from "./storage";
 import { authSettingsSchema, parseSettings, websiteSettingsSchema } from "./settings";
-import { assertSafeUrl, normalizeUrl, UrlValidationError } from "./security/url";
+import { assertSafeUrl, canonicalPageKey, isInternalUrl, normalizeUrl, UrlValidationError } from "./security/url";
+import { buildUpdatedBaseline, describeUpdate } from "./baseline/update";
+import { createCliContext } from "./jobs/context";
 import type { Device, Job, Website } from "./types";
 
 export class ServiceError extends Error {
@@ -115,7 +117,7 @@ export async function startCompare(websiteId: number, baselineRunId?: number): P
   const w = await requireWebsite(websiteId);
   const repo = getRepo();
   const baselineId = baselineRunId ?? w.activeBaselineId;
-  if (!baselineId) throw new ServiceError("No baseline selected and no active baseline. Save the website first.");
+  if (!baselineId) throw new ServiceError("No baseline selected and no active baseline. Use “Capture baseline” first.");
   const run = await repo.getRun(baselineId);
   if (!run || run.websiteId !== websiteId || run.kind !== "baseline") throw new ServiceError("Invalid baseline");
   if (run.status !== "completed" && run.status !== "partial") throw new ServiceError("Selected baseline did not finish successfully");
@@ -147,6 +149,90 @@ export async function startCapture(websiteId: number, urls: string[], devices?: 
   }
   await ensureNoActiveJob(websiteId);
   return getRepo().enqueueJob("capture", websiteId, { urls: clean, devices: devices ?? w.settings.devices });
+}
+
+function cleanPageUrls(w: Website, urls: unknown): string[] {
+  if (!Array.isArray(urls)) return [];
+  const out: string[] = [];
+  for (const raw of urls) {
+    let u: string;
+    try {
+      u = canonicalPageKey(String(raw).trim(), w.baseUrl);
+    } catch {
+      throw new ServiceError(`Invalid URL: ${raw}`);
+    }
+    if (!isInternalUrl(u, w.baseUrl, w.settings.allowedDomains)) throw new ServiceError(`Not a page of this website: ${raw}`);
+    out.push(u);
+  }
+  return [...new Set(out)];
+}
+
+/**
+ * "Update selected pages": queues a job that creates a new baseline version from the active one,
+ * re-capturing only the chosen pages (and adding/removing pages). Older versions are kept.
+ */
+export async function startBaselineUpdate(websiteId: number, input: { urls?: unknown; removeUrls?: unknown; note?: unknown }): Promise<Job> {
+  const w = await requireWebsite(websiteId);
+  if (!w.activeBaselineId) throw new ServiceError("This website has no active baseline yet. Use “Capture baseline” first.");
+  const urls = cleanPageUrls(w, input.urls);
+  const removeUrls = cleanPageUrls(w, input.removeUrls);
+  if (!urls.length && !removeUrls.length) throw new ServiceError("Select at least one page to update, add or remove.");
+  if (urls.length > 500) throw new ServiceError("At most 500 pages per update.");
+  await ensureNoActiveJob(websiteId);
+  return getRepo().enqueueJob("baseline_update", websiteId, {
+    baseRunId: w.activeBaselineId,
+    urls,
+    removeUrls,
+    note: typeof input.note === "string" ? input.note.slice(0, 1000) : null,
+  });
+}
+
+/**
+ * "Accept into baseline" from comparison results: creates a new baseline version from the active baseline
+ * in which the chosen pages are replaced by the captures of that comparison check (no new crawl).
+ * mode "confirmed" = every page whose detected changes are all marked Confirmed.
+ */
+export async function acceptIntoBaseline(comparisonId: number, input: { urlKeys?: unknown; mode?: unknown; note?: unknown }) {
+  const repo = getRepo();
+  const cmp = await repo.getComparison(comparisonId);
+  if (!cmp || cmp.status !== "completed" || !cmp.summary) throw new ServiceError("Comparison not found or not finished", 404);
+  const w = await requireWebsite(cmp.websiteId);
+  if (!w.activeBaselineId) throw new ServiceError("This website has no active baseline.");
+  const base = (await repo.getRun(w.activeBaselineId))!;
+
+  let keys: string[];
+  if (input.mode === "confirmed") {
+    const changes = await repo.listChanges(comparisonId);
+    const byPage = new Map<string, boolean>();
+    for (const c of changes) byPage.set(c.urlKey, (byPage.get(c.urlKey) ?? true) && c.reviewStatus === "confirmed");
+    keys = [...byPage.entries()].filter(([, allConfirmed]) => allConfirmed).map(([k]) => k);
+    if (!keys.length) throw new ServiceError("No page has all of its changes marked Confirmed yet.");
+  } else {
+    keys = Array.isArray(input.urlKeys) ? input.urlKeys.map(String) : [];
+    if (!keys.length) throw new ServiceError("No pages selected");
+  }
+
+  // Per page: changed/new → take the comparison capture; removed (404/410) → drop from the baseline; failed → cannot accept.
+  const statusOf = new Map<string, string[]>();
+  for (const p of cmp.summary.pages) statusOf.set(p.urlKey, [...(statusOf.get(p.urlKey) ?? []), p.status]);
+  const take: string[] = [];
+  const remove: string[] = [];
+  const skipped: string[] = [];
+  for (const k of new Set(keys)) {
+    const st = statusOf.get(k) ?? [];
+    if (st.includes("removed")) remove.push(k);
+    else if (st.some((s) => s === "changed" || s === "new_page" || s === "unchanged" || s === "http_error")) take.push(k);
+    else skipped.push(k);
+  }
+  if (!take.length && !remove.length) throw new ServiceError("These pages could not be captured in this comparison, so there is nothing to accept. Use “Retry this page” first.");
+  await ensureNoActiveJob(w.id);
+
+  const ctx = createCliContext({ id: 0, type: "baseline_update", websiteId: w.id, payload: {}, status: "running", progress: 0, message: null, error: null, result: null, cancelRequested: false, createdAt: new Date().toISOString(), startedAt: null, finishedAt: null, heartbeatAt: null });
+  const { run, info } = await buildUpdatedBaseline(
+    { website: w, base, urls: take, removeUrls: remove, note: typeof input.note === "string" ? input.note : null, fromRunId: cmp.currentRunId },
+    ctx,
+  );
+  return { runId: run.id, version: run.version, summary: describeUpdate(info), skipped, info };
 }
 
 export async function restoreBaseline(websiteId: number, runId: number) {

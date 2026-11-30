@@ -18,6 +18,7 @@ export default async function ExplorerPage({ searchParams }: { searchParams: Pro
           urlKey: sp.url ?? null,
           device: sp.device === "mobile" ? "mobile" : "desktop",
           compareRunId: sp.compare ? Number(sp.compare) : null,
+          focusCompare: sp.focus === "compare",
         }}
       />
     </div>

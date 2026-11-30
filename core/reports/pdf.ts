@@ -1,16 +1,20 @@
 import fs from "node:fs";
 import PDFDocument from "pdfkit";
 import { getStorage } from "../storage";
-import { loadReportModel, PAGE_STATUS_TEXT, pageName, REVIEW_TEXT, stepsToVerify, type ReportModel } from "./model";
-import type { Box, Change } from "../types";
+import { loadReportModel, PAGE_STATUS_TEXT, pageName, REVIEW_TEXT, stepsToVerify } from "./model";
+import type { Box, Change, Device } from "../types";
 import { annotateCrop, annotateFullPage, type AnnotateMark } from "./annotate";
 import { friendlyTitle, highlightColor, SEVERITY_MEANING, whatToDo } from "./plain";
 import { DEVICE_PROFILES } from "../devices";
+import { versionHistoryText } from "../export/screenshots";
 
 const cssW = (device: string) => DEVICE_PROFILES[device as keyof typeof DEVICE_PROFILES]?.viewport.width;
 
 const COLORS: Record<string, string> = { critical: "#b91c1c", high: "#c2410c", medium: "#a16207", low: "#4b5563" };
 const MAX_IMAGES = 160;
+/** High-resolution images: displayed small in the PDF but stay sharp when zoomed in. */
+const FULL_PAGE_PX = 1100;
+const CROP_PX = 1400;
 
 /** Unicode-capable system font if available; otherwise fall back to Helvetica with text sanitised to WinAnsi. */
 function findFont(): string | null {
@@ -30,8 +34,28 @@ function findFont(): string | null {
   }) ?? null;
 }
 
-export async function buildPdfReport(comparisonId: number): Promise<Buffer> {
+/** One-line "what does not match" text for the mismatch summary. */
+function mismatchLine(c: Change): string {
+  const title = friendlyTitle(c);
+  if (c.category === "page" || c.category === "visual" || c.category === "structure" || c.category === "responsive") return title;
+  if (c.expected && c.actual) return `${title}: "${clip(c.expected, 70)}" -> "${clip(c.actual, 70)}"`;
+  if (c.expected || c.actual) return `${title}: "${clip((c.expected ?? c.actual)!, 90)}"`;
+  return title;
+}
+
+/**
+ * PDF report. Without options: the full report (cover, mismatch summary with links, page-wise table,
+ * one section per mismatched page). With `page` (+ `device`): the same report for just that page.
+ */
+export async function buildPdfReport(comparisonId: number, opts: { page?: string; device?: Device } = {}): Promise<Buffer> {
   const m = await loadReportModel(comparisonId);
+  const single = !!opts.page;
+  if (single) {
+    const keep = (x: { urlKey: string; device: string }) => x.urlKey === opts.page && (!opts.device || x.device === opts.device);
+    m.changes = m.changes.filter(keep);
+    m.ignored = m.ignored.filter(keep);
+    m.pages = m.pages.filter(keep);
+  }
   const doc = new PDFDocument({ size: "A4", margin: 40, bufferPages: true, info: { Title: `Website change report – ${m.website.name}`, Author: "Website Change Monitor" } });
   const chunks: Buffer[] = [];
   doc.on("data", (c: Buffer) => chunks.push(c));
@@ -54,22 +78,35 @@ export async function buildPdfReport(comparisonId: number): Promise<Buffer> {
     return x;
   };
   const W = doc.page.width - doc.page.margins.left - doc.page.margins.right;
+  const L = doc.page.margins.left;
   const ensure = (h: number) => {
     if (doc.y + h > doc.page.height - doc.page.margins.bottom) doc.addPage();
   };
 
+  // Pages with mismatches (only these get a detailed section).
+  const groups = new Map<string, Change[]>();
+  for (const c of m.changes) {
+    const k = `${c.urlKey}|${c.device}`;
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k)!.push(c);
+  }
+  const groupList = [...groups.values()];
+  const dest = (i: number) => `page-section-${i + 1}`;
+
   // ---------------- Cover / overall summary
   const s = m.comparison.summary!;
   bold();
-  doc.fontSize(20).text("Website change report", { align: "left" });
+  doc.fontSize(20).fillColor("#111827").text(single ? "Page change report" : "Website change report", { align: "left" });
   normal();
   doc.moveDown(0.3).fontSize(11).fillColor("#374151");
   const kv: [string, string][] = [
     ["Website", `${m.website.name} (${m.website.baseUrl})`],
+    ...(single && m.pages[0] ? ([["Page", `${m.pages[0].title ?? ""} – ${m.pages[0].url} (${m.pages[0].device})`]] as [string, string][]) : []),
     ["Baseline version", `v${m.baseline.version}${m.baseline.label ? ` – ${m.baseline.label}` : ""}, captured ${fmt(m.baseline.finishedAt ?? m.baseline.createdAt)}`],
+    ["Baseline details", versionHistoryText(m.baseline)],
     ["Comparison date", fmt(m.current.finishedAt ?? m.current.createdAt)],
-    ["Current crawl", `${m.current.status}${m.current.error ? ` – ${m.current.error}` : ""}`],
-    ["Devices", m.current.devices.join(", ")],
+    ...(!single ? ([["Current crawl", `${m.current.status}${m.current.error ? ` – ${m.current.error}` : ""}`]] as [string, string][]) : []),
+    ["Devices", single ? m.pages.map((p) => p.device).join(", ") : m.current.devices.join(", ")],
     ["Report generated", fmt(m.generatedAt)],
   ];
   for (const [k, v] of kv) {
@@ -78,63 +115,94 @@ export async function buildPdfReport(comparisonId: number): Promise<Buffer> {
     normal();
     doc.fillColor("#374151").text(t(v));
   }
-  doc.moveDown();
-  bold();
-  doc.fontSize(13).fillColor("#111827").text("Overall change summary");
-  normal();
-  doc.moveDown(0.3).fontSize(10);
-  table(doc, [
-    ["Total changes", String(s.totalChanges), "Critical", String(s.bySeverity.critical ?? 0)],
-    ["Ignored changes", String(m.ignored.length), "High", String(s.bySeverity.high ?? 0)],
-    ["Page views changed", `${s.pagesChanged} / ${s.pages.length}`, "Medium", String(s.bySeverity.medium ?? 0)],
-    ["New pages", String(s.pagesNew), "Low", String(s.bySeverity.low ?? 0)],
-    ["Removed (404/410)", String(s.pagesRemoved), "Crawl failures", String(s.pagesFailed)],
-  ], [W * 0.3, W * 0.2, W * 0.3, W * 0.2]);
-  doc.moveDown(0.5);
-  doc.fontSize(10).fillColor("#374151").text(
-    t(`By category: ${Object.entries(s.byCategory).map(([k, v]) => `${k} ${v}`).join(", ") || "none"}.  By type: ${Object.entries(s.byType).map(([k, v]) => `${k.replace("_", " ")} ${v}`).join(", ") || "none"}.`),
-  );
-  if (s.pagesFailed) {
-    doc.moveDown(0.5).fillColor("#92400e").text(`${s.pagesFailed} page view(s) could not be loaded during the current crawl. They are reported as "crawl failed - not verified" and NOT as removed pages.`);
+
+  if (!single) {
+    doc.moveDown();
+    bold();
+    doc.fontSize(13).fillColor("#111827").text("Overall change summary");
+    normal();
+    doc.moveDown(0.3).fontSize(10);
+    table(doc, [
+      ["Total changes", String(s.totalChanges), "Critical", String(s.bySeverity.critical ?? 0)],
+      ["Ignored changes", String(m.ignored.length), "High", String(s.bySeverity.high ?? 0)],
+      ["Page views changed", `${s.pagesChanged} / ${s.pages.length}`, "Medium", String(s.bySeverity.medium ?? 0)],
+      ["New pages", String(s.pagesNew), "Low", String(s.bySeverity.low ?? 0)],
+      ["Removed (404/410)", String(s.pagesRemoved), "Crawl failures", String(s.pagesFailed)],
+    ], [W * 0.3, W * 0.2, W * 0.3, W * 0.2]);
+    doc.moveDown(0.5);
+    doc.fontSize(10).fillColor("#374151").text(
+      t(`By category: ${Object.entries(s.byCategory).map(([k, v]) => `${k} ${v}`).join(", ") || "none"}.  By type: ${Object.entries(s.byType).map(([k, v]) => `${k.replace("_", " ")} ${v}`).join(", ") || "none"}.`),
+    );
+    if (s.pagesFailed) {
+      doc.moveDown(0.5).fillColor("#92400e").text(`${s.pagesFailed} page view(s) could not be loaded during the current crawl. They are reported as "crawl failed - not verified" and NOT as removed pages.`);
+    }
+    const existing = s.existingBrokenLinks ?? [];
+    if (existing.length) {
+      doc.moveDown(0.5).fillColor("#075985").text(t(`Existing issues (already present in the baseline, not counted as changes): ${existing.length} broken link(s):`));
+      for (const l of existing.slice(0, 40)) doc.fontSize(9).text(t(`• ${l.url} -> ${l.status ? `HTTP ${l.status}` : l.error ?? "request failed"}`));
+      doc.fontSize(10);
+    }
   }
 
-  const existing = s.existingBrokenLinks ?? [];
-  if (existing.length) {
-    doc.moveDown(0.5).fillColor("#075985").text(t(`Existing issues (already present in the baseline, not counted as changes): ${existing.length} broken link(s):`));
-    for (const l of existing.slice(0, 40)) doc.fontSize(9).text(t(`• ${l.url} -> ${l.status ? `HTTP ${l.status}` : l.error ?? "request failed"}`));
-    doc.fontSize(10);
+  // ---------------- Mismatch summary (also the table of contents: each page links to its section)
+  doc.moveDown();
+  ensure(60);
+  bold();
+  doc.fontSize(13).fillColor("#111827").text(single ? "What does not match on this page" : "Mismatch summary – what does not match");
+  normal();
+  if (!single) doc.fontSize(8.5).fillColor("#6b7280").text("Click a page name to jump to its detailed section with screenshots.");
+  doc.moveDown(0.4);
+  if (!groupList.length) doc.fontSize(10).fillColor("#065f46").text("No mismatches – everything matches the baseline.");
+  groupList.forEach((list, i) => {
+    const first = list[0];
+    const ps = m.pages.find((p) => p.urlKey === first.urlKey && p.device === first.device);
+    ensure(48);
+    const y0 = doc.y;
+    doc.rect(L, y0, W, 1).fill("#e0e7ff");
+    doc.y = y0 + 5;
+    bold();
+    doc.fontSize(10.5).fillColor("#3730a3").text(t(`${i + 1}. ${pageName(first)}`), L, doc.y, { goTo: dest(i), continued: true });
+    normal();
+    doc.fillColor("#6b7280").fontSize(9).text(t(`   ${first.device} · ${ps ? PAGE_STATUS_TEXT[ps.status] : ""} · ${list.length} mismatch(es)`));
+    doc.fontSize(8.5).fillColor("#2563eb").text(first.url, { link: first.url, underline: true });
+    doc.fontSize(9).fillColor("#111827");
+    for (const c of list.slice(0, 25)) {
+      ensure(14);
+      doc.fillColor(COLORS[c.severity]).text(t(`• [${c.severity}] `), L + 10, doc.y, { continued: true, width: W - 10 });
+      doc.fillColor("#111827").text(t(mismatchLine(c)));
+    }
+    if (list.length > 25) doc.fillColor("#6b7280").text(t(`… and ${list.length - 25} more (see the page section)`), L + 10);
+    doc.x = L;
+    doc.moveDown(0.5);
+  });
+
+  // ---------------- Page-wise status table (all pages)
+  if (!single) {
+    doc.moveDown();
+    ensure(60);
+    bold();
+    doc.fontSize(13).fillColor("#111827").text("Page-wise summary (all pages)");
+    normal();
+    doc.moveDown(0.3).fontSize(9);
+    table(doc, [["Page", "Device", "Status", "Changes", "Crit/High"], ...m.pages.map((p) => [t(`${p.title ?? ""}\n${p.url}`), p.device, PAGE_STATUS_TEXT[p.status] ?? p.status, String(p.changeCount), `${p.bySeverity.critical ?? 0}/${p.bySeverity.high ?? 0}`])], [W * 0.5, W * 0.1, W * 0.2, W * 0.1, W * 0.1], true);
   }
 
-  // ---------------- Page-wise summary
-  doc.moveDown();
-  bold();
-  doc.fontSize(13).fillColor("#111827").text("Page-wise summary");
-  normal();
-  doc.moveDown(0.3).fontSize(9);
-  table(doc, [["Page", "Device", "Status", "Changes", "Crit/High"], ...m.pages.map((p) => [t(`${p.title ?? ""}\n${p.url}`), p.device, PAGE_STATUS_TEXT[p.status] ?? p.status, String(p.changeCount), `${p.bySeverity.critical ?? 0}/${p.bySeverity.high ?? 0}`])], [W * 0.5, W * 0.1, W * 0.2, W * 0.1, W * 0.1], true);
-
-  // ---------------- Changes per page
+  // ---------------- Detailed section per mismatched page
   const storage = getStorage();
   let images = 0;
-  const groups = new Map<string, Change[]>();
-  for (const c of m.changes) {
-    const k = `${c.urlKey}|${c.device}`;
-    if (!groups.has(k)) groups.set(k, []);
-    groups.get(k)!.push(c);
-  }
   let n = 0;
   const colW = (W - 10) / 2;
-  /** Draws two images side by side (either may be missing → placeholder text). Returns nothing; moves doc.y below. */
+  /** Draws two images side by side (either may be missing → placeholder text) and moves doc.y below them. */
   const drawPair = (bufs: Array<Buffer | null>, labels: [string, string], maxH: number, missing: [string, string]) => {
     ensure(Math.min(maxH, 200) + 24);
     const y = doc.y + 2;
     doc.fontSize(8).fillColor("#6b7280");
-    doc.text(labels[0], doc.page.margins.left, y, { width: colW });
-    doc.text(labels[1], doc.page.margins.left + colW + 10, y, { width: colW });
+    doc.text(labels[0], L, y, { width: colW });
+    doc.text(labels[1], L + colW + 10, y, { width: colW });
     const iy = y + 11;
     let h = 40;
     bufs.forEach((buf, i) => {
-      const x = doc.page.margins.left + i * (colW + 10);
+      const x = L + i * (colW + 10);
       if (!buf) {
         doc.rect(x, iy, colW, 40).fillAndStroke("#fffbeb", "#fcd34d");
         doc.fillColor("#92400e").fontSize(8).text(t(missing[i]), x + 6, iy + 12, { width: colW - 12 });
@@ -147,22 +215,29 @@ export async function buildPdfReport(comparisonId: number): Promise<Buffer> {
       h = Math.max(h, opened.height * scale);
       images++;
     });
-    doc.x = doc.page.margins.left;
+    doc.x = L;
     doc.y = iy + h + 8;
   };
   const read = async (k: string | null | undefined) => (k && (await storage.exists(k)) ? storage.read(k) : null);
 
-  for (const [, list] of groups) {
+  for (const [gi, list] of groupList.entries()) {
     doc.addPage();
+    doc.addNamedDestination(dest(gi));
     const first = list[0];
     const ps = m.pages.find((p) => p.urlKey === first.urlKey && p.device === first.device);
     const numbers = new Map(list.map((c, i) => [c.id, n + i + 1]));
+
+    // Header band: page name, full URL (clickable), device and status.
+    const bandTop = doc.y;
+    const bandH = 54;
+    doc.rect(L, bandTop, W, bandH).fill("#1e1b4b");
     bold();
-    doc.fontSize(14).fillColor("#111827").text(t(pageName(first)));
+    doc.fontSize(13).fillColor("#ffffff").text(t(`${single ? "" : `${gi + 1}. `}${pageName(first)}`), L + 10, bandTop + 7, { width: W - 20 });
     normal();
-    doc.fontSize(9).fillColor("#2563eb").text(first.url, { link: first.url, underline: true });
-    doc.fillColor("#374151").text(t(`Device: ${first.device} · Status: ${ps ? PAGE_STATUS_TEXT[ps.status] : "-"} · ${list.length} change(s)`));
-    doc.moveDown(0.4);
+    doc.fontSize(9).fillColor("#c7d2fe").text(first.url, L + 10, bandTop + 24, { width: W - 20, link: first.url, underline: true });
+    doc.fontSize(8.5).fillColor("#e0e7ff").text(t(`Device: ${first.device} · Status: ${ps ? PAGE_STATUS_TEXT[ps.status] : "-"} · ${list.length} mismatch(es)`), L + 10, bandTop + 38, { width: W - 20 });
+    doc.x = L;
+    doc.y = bandTop + bandH + 8;
 
     // Whole page before | now with every change outlined and numbered.
     const [beforeShot, nowShot] = await Promise.all([read(first.evidence.baselineScreenshot), read(first.evidence.currentScreenshot)]);
@@ -180,11 +255,14 @@ export async function buildPdfReport(comparisonId: number): Promise<Buffer> {
           if (c.evidence.afterBox) aMarks.push({ box: c.evidence.afterBox, color, label });
         }
       }
-      doc.fontSize(8.5).fillColor("#374151").text("Whole page – red boxes: changed or missing, green boxes: new. Numbers match the changes listed below.");
+      doc.fontSize(8.5).fillColor("#374151").text("Whole page – red boxes: changed or missing, green boxes: new. Numbers match the mismatches listed below. Zoom in for detail.");
       drawPair(
-        [beforeShot ? await annotateFullPage(beforeShot, bMarks, 520, 2400, cssW(first.device)) : null, nowShot ? await annotateFullPage(nowShot, aMarks, 520, 2400, cssW(first.device)) : null],
+        [
+          beforeShot ? await annotateFullPage(beforeShot, bMarks, FULL_PAGE_PX, 6000, cssW(first.device)) : null,
+          nowShot ? await annotateFullPage(nowShot, aMarks, FULL_PAGE_PX, 6000, cssW(first.device)) : null,
+        ],
         ["Before (saved baseline)", "Now (latest check)"],
-        520,
+        560,
         ["No baseline screenshot", "No current screenshot – the page could not be loaded during the latest check"],
       );
     }
@@ -217,19 +295,19 @@ export async function buildPdfReport(comparisonId: number): Promise<Buffer> {
         if (c.category === "visual" && ev.regions?.length && (beforeShot || nowShot)) {
           const boxes = ev.regions.map((r) => [r.x, r.y, r.width, r.height] as Box);
           const marks = boxes.map((box) => ({ box, color }));
-          pair = [beforeShot ? await annotateCrop(beforeShot, boxes[0], marks, 700, cssW(c.device)) : null, nowShot ? await annotateCrop(nowShot, boxes[0], marks, 700, cssW(c.device)) : null];
+          pair = [beforeShot ? await annotateCrop(beforeShot, boxes[0], marks, CROP_PX, cssW(c.device)) : null, nowShot ? await annotateCrop(nowShot, boxes[0], marks, CROP_PX, cssW(c.device)) : null];
         } else if ((ev.beforeBox || ev.afterBox) && (beforeShot || nowShot)) {
           const bFocus = ev.beforeBox ?? ev.afterBox ?? null;
           const aFocus = ev.afterBox ?? ev.beforeBox ?? null;
           pair = [
             // New items have no position on the old page → "Not on the page before" placeholder instead of unrelated content.
-            beforeShot && ev.beforeBox ? await annotateCrop(beforeShot, bFocus, ev.beforeBox ? [{ box: ev.beforeBox, color, label: c.changeType === "removed" ? "missing now" : undefined }] : [], 700, cssW(c.device)) : null,
-            nowShot ? await annotateCrop(nowShot, aFocus, ev.afterBox ? [{ box: ev.afterBox, color, label: c.changeType === "added" ? "new" : undefined }] : [], 700, cssW(c.device)) : null,
+            beforeShot && ev.beforeBox ? await annotateCrop(beforeShot, bFocus, ev.beforeBox ? [{ box: ev.beforeBox, color, label: c.changeType === "removed" ? "missing now" : undefined }] : [], CROP_PX, cssW(c.device)) : null,
+            nowShot ? await annotateCrop(nowShot, aFocus, ev.afterBox ? [{ box: ev.afterBox, color, label: c.changeType === "added" ? "new" : undefined }] : [], CROP_PX, cssW(c.device)) : null,
           ];
         } else if (ev.baselineCrop || ev.currentCrop) {
           pair = await Promise.all([read(ev.baselineCrop), read(ev.currentCrop)]);
         }
-        if (pair && (pair[0] || pair[1])) drawPair(pair, ["Before (saved baseline)", "Now (latest check)"], 190, ["Not on the page before", "Not on the page now"]);
+        if (pair && (pair[0] || pair[1])) drawPair(pair, ["Before (saved baseline)", "Now (latest check)"], 200, ["Not on the page before", "Not on the page now"]);
       }
 
       line("Was (baseline)", c.expected);
@@ -242,13 +320,9 @@ export async function buildPdfReport(comparisonId: number): Promise<Buffer> {
         doc.fontSize(7).fillColor("#9ca3af").text(t(`Technical reference – evidence files: ${refs}`));
       }
       doc.moveDown(0.5);
-      doc.moveTo(doc.page.margins.left, doc.y).lineTo(doc.page.margins.left + W, doc.y).lineWidth(0.3).strokeColor("#e5e7eb").stroke();
+      doc.moveTo(L, doc.y).lineTo(L + W, doc.y).lineWidth(0.3).strokeColor("#e5e7eb").stroke();
       doc.moveDown(0.3);
     }
-  }
-  if (!m.changes.length) {
-    doc.addPage();
-    doc.fontSize(12).fillColor("#065f46").text("No (non-ignored) changes were detected in this comparison.");
   }
 
   // Footer with page numbers
@@ -258,7 +332,7 @@ export async function buildPdfReport(comparisonId: number): Promise<Buffer> {
     doc.fontSize(7.5).fillColor("#9ca3af");
     const bottom = doc.page.margins.bottom;
     doc.page.margins.bottom = 0;
-    doc.text(t(`${m.website.name} · compared ${fmt(m.current.finishedAt ?? m.current.createdAt)} vs baseline v${m.baseline.version} · page ${i + 1} of ${range.count}`), doc.page.margins.left, doc.page.height - 25, { width: W, align: "center" });
+    doc.text(t(`${m.website.name} · compared ${fmt(m.current.finishedAt ?? m.current.createdAt)} vs baseline v${m.baseline.version} · page ${i + 1} of ${range.count}`), L, doc.page.height - 25, { width: W, align: "center" });
     doc.page.margins.bottom = bottom;
   }
   doc.end();

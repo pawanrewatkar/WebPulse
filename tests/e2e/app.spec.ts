@@ -29,7 +29,7 @@ test("rejects SSRF targets when adding a website", async ({ page }) => {
   await page.goto("/websites/new");
   await page.getByLabel("Name").fill("Metadata attack");
   await page.getByLabel("Website URL").fill("http://169.254.169.254/latest/meta-data");
-  await page.getByRole("button", { name: "Create website" }).click();
+  await page.getByRole("button", { name: "Create website & save baseline" }).click();
   await expect(page.getByText(/private\/internal address/)).toBeVisible();
 });
 
@@ -43,11 +43,11 @@ test("add website and save a baseline (desktop + mobile)", async ({ page }) => {
   await page.getByLabel("Timeout (sec)").fill("5");
   await page.getByLabel("Retries").fill("0");
   await page.getByLabel("Settle wait (sec)").fill("0.1");
-  await page.getByRole("button", { name: "Create website" }).click();
+  await page.getByRole("button", { name: "Create website & save baseline" }).click();
   await expect(page.getByRole("heading", { name: "Fixture Shop" })).toBeVisible();
   websiteUrl = page.url();
 
-  await page.getByRole("button", { name: "Save Website" }).click();
+  // The first baseline starts automatically after "Create website & save baseline".
   await waitForJob(page);
   await page.reload();
   const row = page.locator("tr", { hasText: "v1" }).first();
@@ -129,6 +129,10 @@ test("compare website after changes: removed vs crawl-failed, review, reports", 
   const [pdf] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: "Download PDF" }).click()]);
   expect(pdf.suggestedFilename()).toMatch(/\.pdf$/);
   expect(fs.readFileSync((await pdf.path())!).subarray(0, 5).toString()).toBe("%PDF-");
+  // PDF for a single page
+  const [onePdf] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: "⬇ PDF for this page" }).first().click()]);
+  expect(onePdf.suggestedFilename()).toMatch(/^Fixture Shop – .+ – (desktop|mobile) – .+\.pdf$/);
+  expect(fs.readFileSync((await onePdf.path())!).subarray(0, 5).toString()).toBe("%PDF-");
 });
 
 test("manual comparison in the explorer: baseline page vs comparison capture", async ({ page }) => {
@@ -144,9 +148,9 @@ test("manual comparison in the explorer: baseline page vs comparison capture", a
 
 test("version history: new baseline needs confirmation, old version can be restored", async ({ page }) => {
   await page.goto(websiteUrl);
-  await page.getByRole("button", { name: "Save Website" }).click();
-  await expect(page.getByRole("dialog")).toContainText("not overwritten");
-  await page.getByRole("button", { name: /Yes, create v2/ }).click();
+  await page.getByRole("button", { name: "Update baseline" }).click();
+  await expect(page.getByRole("dialog")).toContainText("kept in history");
+  await page.getByRole("button", { name: "Yes, update baseline" }).click();
   await waitForJob(page);
   await page.reload();
   await expect(page.locator("tr", { hasText: "v2" }).first().getByText("active")).toBeVisible();
@@ -159,6 +163,33 @@ test("version history: new baseline needs confirmation, old version can be resto
   await expect(v2.getByText("partial")).toBeVisible();
   await expect(v2.getByText("2 page capture(s) failed")).toBeVisible();
   await expect(v2.getByRole("button", { name: "Restore as active" })).toBeVisible();
+});
+
+test("update selected pages: new version with one re-captured page and a history note", async ({ page }) => {
+  await page.goto(websiteUrl);
+  await page.getByRole("button", { name: "Update selected pages" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("Creates a new baseline version");
+  await dialog.getByLabel("Update /contact").check();
+  await dialog.getByLabel("Note for the baseline history (optional)").fill("Contact form approved");
+  await dialog.getByRole("button", { name: /Create new version \(1 page\)/ }).click();
+  await waitForJob(page);
+  await page.reload();
+  const v3 = page.locator("tr", { hasText: "v3" }).first();
+  await expect(v3.getByText("active")).toBeVisible();
+  await expect(v3).toContainText("1 updated");
+  await expect(v3).toContainText("Contact form approved");
+});
+
+test("accept a changed page from a comparison into the baseline", async ({ page }) => {
+  await page.goto("/comparisons");
+  await page.locator("tbody tr").first().getByRole("link").first().click();
+  await page.getByLabel("Category").selectOption("image");
+  page.once("dialog", (d) => d.accept("New product photo approved"));
+  await page.getByRole("button", { name: "✓ Accept into baseline" }).first().click();
+  await expect(page.getByText(/Baseline v4 created: 1 updated/)).toBeVisible({ timeout: 30_000 });
+  await page.getByRole("link", { name: "View baseline history →" }).click();
+  await expect(page.locator("tr", { hasText: "v4" }).first()).toContainText("accepted from a comparison");
 });
 
 test("delete website: requires typing the name, then removes it everywhere", async ({ page }) => {

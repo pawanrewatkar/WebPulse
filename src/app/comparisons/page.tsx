@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { getRepo } from "@core/db";
-import { Empty, PageHeader, StatusBadge } from "@/components/ui";
+import { Empty, PageHeader, Section, StatusBadge } from "@/components/ui";
 import PaginatedTable from "@/components/Paginated";
 import { fmtDate } from "@/lib/format";
 
@@ -14,7 +14,9 @@ export default async function ComparisonsPage() {
   return (
     <div>
       <PageHeader title="Comparisons" subtitle="Results of “Compare Website” runs. Open one to review changes and download reports." />
+      <Section title="All comparisons" subtitle="Click a date to open its results" color="amber">
       <PaginatedTable
+        bare
         label="comparisons"
         headers={["Compared on", "Website", "Baseline", "Status", "Changes", "Critical / High", "Pages changed", "Crawl failures"]}
         rows={comparisons.map((c) => {
@@ -37,6 +39,7 @@ export default async function ComparisonsPage() {
         })}
         empty={<Empty>No comparisons yet.</Empty>}
       />
+      </Section>
     </div>
   );
 }

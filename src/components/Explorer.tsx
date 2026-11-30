@@ -1,11 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import type { CrawlRun, Device, PageCapture, PageData } from "@core/types";
 import RegionPreview from "./RegionPreview";
 import { pixelScale } from "@core/devices";
 import JobProgress from "./JobProgress";
-import { SeverityBadge, StatusBadge } from "./ui";
+import { Section, SeverityBadge, StatusBadge } from "./ui";
 import { fileUrl, fmtDate, shortUrl } from "@/lib/format";
 
 interface WebsiteOpt {
@@ -58,7 +58,7 @@ export default function Explorer({
   initial,
 }: {
   websites: WebsiteOpt[];
-  initial: { websiteId: number | null; runId: number | null; urlKey: string | null; device: Device; compareRunId: number | null };
+  initial: { websiteId: number | null; runId: number | null; urlKey: string | null; device: Device; compareRunId: number | null; focusCompare?: boolean };
 }) {
   const [websiteId, setWebsiteId] = useState<number | null>(initial.websiteId);
   const [runs, setRuns] = useState<CrawlRun[]>([]);
@@ -71,6 +71,8 @@ export default function Explorer({
   const [compareRunId, setCompareRunId] = useState<number | null>(initial.compareRunId);
   const [comparePages, setComparePages] = useState<PageCapture[]>([]);
   const [manual, setManual] = useState<ManualResult | null>(null);
+  // Opened via "Side by side": scroll to the manual comparison once it is shown.
+  const focusCompare = useRef(!!initial.focusCompare);
   const [manualLoading, setManualLoading] = useState(false);
   const [captureJob, setCaptureJob] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -164,6 +166,14 @@ export default function Explorer({
     };
   }, [page?.id, comparePage?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => {
+    if (!focusCompare.current || !page) return;
+    if (manual || (compareRunId && comparePages.length > 0 && !comparePage)) {
+      focusCompare.current = false;
+      document.getElementById("manual-comparison")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, [manual, page, compareRunId, comparePages, comparePage]);
+
   // Keep URL shareable
   useEffect(() => {
     const q = new URLSearchParams();
@@ -220,7 +230,8 @@ export default function Explorer({
   return (
     <div className="space-y-4">
       {/* Selection bar */}
-      <div className="card grid gap-3 p-4 md:grid-cols-[1fr_2fr_auto_auto]">
+      <Section n={1} title="Choose what to view" subtitle="Website, saved version and device – nothing is crawled" color="indigo">
+      <div className="grid gap-3 md:grid-cols-[1fr_2fr_auto_auto]">
         <div>
           <label className="label" htmlFor="ex-website">Website</label>
           <select id="ex-website" className="input" value={websiteId ?? ""} onChange={(e) => { setWebsiteId(Number(e.target.value)); setRunId(null); setCompareRunId(null); setUrlKey(null); }}>
@@ -272,11 +283,17 @@ export default function Explorer({
           )}
         </div>
       </div>
+      </Section>
       {error && <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</div>}
 
       <div className="grid gap-4 lg:grid-cols-[280px_1fr]">
         {/* Page list */}
-        <div className="card flex max-h-[75vh] flex-col">
+        <div className="flex max-h-[75vh] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm shadow-indigo-100">
+          <div className="h-1 bg-linear-to-r from-violet-500 to-fuchsia-500" />
+          <div className="flex items-center gap-3 border-b border-slate-100 bg-linear-to-r from-violet-50/80 to-white px-4 py-3">
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-linear-to-br from-violet-500 to-fuchsia-600 text-sm font-bold text-white shadow-sm">2</span>
+            <div><h2 className="text-base font-semibold text-slate-900">Pages</h2><div className="text-xs text-slate-500">Pick a page to inspect</div></div>
+          </div>
           <div className="border-b border-gray-100 p-2">
             <input className="input" placeholder={`Filter ${urls.length} page(s)…`} value={filter} onChange={(e) => setFilter(e.target.value)} />
           </div>
@@ -300,12 +317,23 @@ export default function Explorer({
         <div className="min-w-0 space-y-4">
           {!page && <div className="card p-6 text-sm text-gray-500">{pages.length ? "Select a page (this page was not captured for this device)." : "Select a stored capture."}</div>}
           {page && (
-            <div className="card p-4">
+            <Section n={3} title="Page details" subtitle="Stored screenshot and extracted content of the selected page" color="sky">
               <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
                 <a href={page.url} target="_blank" rel="noreferrer" className="font-medium break-all text-blue-700 hover:underline">{page.url}</a>
                 <StatusBadge status={page.status} />
                 {page.httpStatus && <span className="text-gray-500">HTTP {page.httpStatus}</span>}
                 <span className="text-gray-500">· {page.device} · captured {fmtDate(page.capturedAt)}</span>
+                {(() => {
+                  // Where this capture comes from: carried over from an older version, or (re)captured in this one.
+                  const selected = runs.find((r) => r.id === runId);
+                  if (page.sourceRunId) {
+                    const src = runs.find((r) => r.id === page.sourceRunId);
+                    return <span className="badge bg-slate-100 text-slate-700" title="This page was not re-captured in this version; it is the same capture as in an earlier version">from v{src?.version ?? "?"} (unchanged)</span>;
+                  }
+                  if (selected?.kind === "baseline" && selected.updateInfo)
+                    return <span className="badge bg-emerald-100 text-emerald-800" title="This page was re-captured or added in this version">updated in v{selected.version}</span>;
+                  return null;
+                })()}
               </div>
               {page.error && <div className="mb-3 rounded border border-amber-200 bg-amber-50 px-2 py-1 text-sm text-amber-900">{page.error}</div>}
               <div className="mb-3 flex flex-wrap gap-1 border-b border-gray-200" role="tablist">
@@ -317,13 +345,14 @@ export default function Explorer({
                 ))}
               </div>
               {!detail ? <div className="text-sm text-gray-500">Loading…</div> : <TabContent tab={tab} detail={detail} />}
-            </div>
+            </Section>
           )}
 
           {/* Manual comparison */}
           {page && (
-            <div className="card p-4">
-              <h2 className="mb-2 font-semibold">Manual comparison</h2>
+            <div id="manual-comparison" className="scroll-mt-4">
+              <Section n={4} title="Manual comparison" subtitle="Compare this page with another capture side by side" color="amber">
+
               <div className="flex flex-wrap items-end gap-2">
                 <div className="min-w-64 flex-1">
                   <label className="label" htmlFor="ex-compare">Compare this page with</label>
@@ -340,6 +369,7 @@ export default function Explorer({
               )}
               {manualLoading && <p className="mt-3 text-sm text-gray-500">Comparing stored captures…</p>}
               {manual && <ManualCompare result={manual} />}
+              </Section>
             </div>
           )}
         </div>

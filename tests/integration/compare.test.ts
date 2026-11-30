@@ -151,6 +151,21 @@ describe("automatic comparison v1 → v2", () => {
     expect(pages).toBeGreaterThan(3);
   }, 60_000);
 
+  it("PDF has a clickable mismatch summary, and a single-page PDF can be generated", async () => {
+    const { buildPdfReport } = await import("../../core/reports/pdf");
+    const full = await buildPdfReport(comparisonId);
+    const text = full.toString("latin1");
+    expect(text).toContain("page-section-1"); // named destination for the summary links
+    expect(text).toMatch(/\/Link/); // clickable links (URLs + jump links)
+    const cmp = (await getRepo().getComparison(comparisonId))!;
+    const home = cmp.summary!.pages.find((p) => new URL(p.url).pathname === "/" && p.device === "desktop")!;
+    const one = await buildPdfReport(comparisonId, { page: home.urlKey, device: "desktop" });
+    expect(one.subarray(0, 5).toString()).toBe("%PDF-");
+    expect(one.length).toBeLessThan(full.length);
+    const pages = (one.toString("latin1").match(/\/Type \/Page\b/g) ?? []).length;
+    expect(pages).toBeGreaterThanOrEqual(2); // cover/summary + the page section
+  }, 120_000);
+
   it("review workflow + 'always ignore' rules suppress the change in later comparisons", async () => {
     const repo = getRepo();
     const target = on("/products").find((c) => c.category === "content")!;
@@ -165,6 +180,38 @@ describe("automatic comparison v1 → v2", () => {
     expect(same.autoIgnored).toBe(true);
     const visible = await repo.listChanges(res.comparisonId as number);
     expect(visible.some((c) => c.fingerprint === target.fingerprint)).toBe(false);
+  }, 120_000);
+
+  it("accepts pages from a comparison into a new baseline version (changed → new capture, removed → dropped)", async () => {
+    const repo = getRepo();
+    const { acceptIntoBaseline } = await import("../../core/services");
+    const cmp = (await repo.getComparison(comparisonId))!;
+    const base = (await repo.getRun((await repo.getWebsite(cmp.websiteId))!.activeBaselineId!))!;
+    const keyOf = (p: string) => cmp.summary!.pages.find((x) => new URL(x.url).pathname === p)!.urlKey;
+
+    const res = await acceptIntoBaseline(comparisonId, { urlKeys: [keyOf("/products"), keyOf("/about")], note: "New prices approved" });
+    const newRun = (await repo.getRun(res.runId))!;
+    expect(newRun.updateInfo?.source).toBe("comparison");
+    expect(newRun.updateInfo?.updated.map((u) => new URL(u).pathname)).toEqual(["/products"]);
+    expect(newRun.updateInfo?.removed.map((u) => new URL(u).pathname)).toEqual(["/about"]);
+    const pages = await repo.listPages(newRun.id);
+    const currentPages = await repo.listPages(cmp.currentRunId);
+    const products = pages.find((p) => new URL(p.url).pathname === "/products" && p.device === "desktop")!;
+    expect(products.screenshotPath).toBe(currentPages.find((p) => p.id === products.id || (p.urlKey === products.urlKey && p.device === "desktop"))!.screenshotPath);
+    expect(pages.some((p) => new URL(p.url).pathname === "/about")).toBe(false);
+    expect(pages.find((p) => new URL(p.url).pathname === "/contact" && p.device === "desktop")!.sourceRunId).toBe(base.id);
+
+    // Comparing the current check against the new version: accepted pages no longer show changes.
+    const re = await run(await repo.enqueueJob("recompare", cmp.websiteId, { baselineRunId: newRun.id, currentRunId: cmp.currentRunId }));
+    const again = (await repo.getComparison(re.comparisonId as number))!.summary!.pages;
+    for (const d of ["desktop", "mobile"]) expect(again.find((p) => new URL(p.url).pathname === "/products" && p.device === d)?.status).toBe("unchanged");
+
+    // "Accept confirmed pages": only pages whose changes are all Confirmed.
+    for (const c of changes.filter((c) => new URL(c.url).pathname === "/contact")) await repo.reviewChange(c.id, "confirmed");
+    const res2 = await acceptIntoBaseline(comparisonId, { mode: "confirmed" });
+    const run2 = (await repo.getRun(res2.runId))!;
+    expect(run2.parentRunId).toBe(newRun.id);
+    expect(run2.updateInfo?.updated.map((u) => new URL(u).pathname)).toEqual(["/contact"]);
   }, 120_000);
 
   it("deletes a website with all its data and files, leaving other websites untouched", async () => {

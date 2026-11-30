@@ -51,6 +51,43 @@ body {
   .tbl tbody tr {
     @apply transition-colors hover:bg-indigo-50/40;
   }
+  /* Colourful action buttons ("pills") */
+  .pill {
+    @apply inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold whitespace-nowrap shadow-sm ring-1 transition hover:-translate-y-0.5 hover:shadow-md active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0;
+  }
+  .pill-lg {
+    @apply px-4 py-2 text-sm;
+  }
+  .pill-indigo {
+    @apply bg-indigo-50 text-indigo-700 ring-indigo-200 hover:bg-indigo-100;
+  }
+  .pill-sky {
+    @apply bg-sky-50 text-sky-700 ring-sky-200 hover:bg-sky-100;
+  }
+  .pill-emerald {
+    @apply bg-emerald-50 text-emerald-700 ring-emerald-200 hover:bg-emerald-100;
+  }
+  .pill-rose {
+    @apply bg-rose-50 text-rose-700 ring-rose-200 hover:bg-rose-100;
+  }
+  .pill-violet {
+    @apply bg-violet-50 text-violet-700 ring-violet-200 hover:bg-violet-100;
+  }
+  .pill-amber {
+    @apply bg-amber-50 text-amber-800 ring-amber-200 hover:bg-amber-100;
+  }
+  .pill-slate {
+    @apply bg-slate-50 text-slate-700 ring-slate-200 hover:bg-slate-100;
+  }
+  .pill-solid-emerald {
+    @apply bg-linear-to-r from-emerald-500 to-teal-600 text-white shadow-emerald-200 ring-transparent hover:from-emerald-600 hover:to-teal-700;
+  }
+  .pill-solid-rose {
+    @apply bg-linear-to-r from-rose-500 to-pink-600 text-white shadow-rose-200 ring-transparent hover:from-rose-600 hover:to-pink-700;
+  }
+  .pill-solid-sky {
+    @apply bg-linear-to-r from-sky-500 to-blue-600 text-white shadow-sky-200 ring-transparent hover:from-sky-600 hover:to-blue-700;
+  }
 }
 
 /* Accent colour for checkboxes / radios */

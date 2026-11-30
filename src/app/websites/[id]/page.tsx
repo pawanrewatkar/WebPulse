@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getRepo } from "@core/db";
-import { Empty, PageHeader, StatusBadge } from "@/components/ui";
+import { Empty, PageHeader, Section, StatusBadge } from "@/components/ui";
 import WebsiteActions, { RestoreBaselineButton } from "@/components/WebsiteActions";
 import WorkerStatus from "@/components/WorkerStatus";
 import IgnoreRules from "@/components/IgnoreRules";
@@ -26,6 +26,22 @@ export default async function WebsitePage({ params }: { params: Promise<{ id: st
   const otherRuns = runs.filter((r) => r.kind !== "baseline");
   const usableBaselines = baselines.filter((b) => b.status === "completed" || b.status === "partial");
   const s = website.settings;
+  const activeVersion = baselines.find((b) => b.id === website.activeBaselineId)?.version ?? null;
+  // Suggestions for "Update selected pages": what the latest finished comparison found.
+  const latestCmp = comparisons.find((c) => c.status === "completed" && c.summary);
+  const sugg = { update: new Set<string>(), add: new Set<string>(), remove: new Set<string>() };
+  for (const p of latestCmp?.summary?.pages ?? []) {
+    if (p.status === "changed" || p.status === "http_error") sugg.update.add(p.urlKey);
+    else if (p.status === "new_page") sugg.add.add(p.urlKey);
+    else if (p.status === "removed") sugg.remove.add(p.urlKey);
+  }
+  const pathOf = (u: string) => {
+    try {
+      return new URL(u).pathname + new URL(u).search;
+    } catch {
+      return u;
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -58,19 +74,54 @@ export default async function WebsitePage({ params }: { params: Promise<{ id: st
         nextVersion={(baselines[0]?.version ?? 0) + 1}
         baselines={usableBaselines.map((b) => ({ id: b.id, version: b.version, label: b.label, createdAt: b.createdAt }))}
         activeJobId={activeJob?.id ?? null}
+        baseUrl={website.baseUrl}
+        activeVersion={activeVersion}
+        suggestions={{ update: [...sugg.update], add: [...sugg.add], remove: [...sugg.remove], comparedOn: latestCmp ? fmtDate(latestCmp.createdAt) : null }}
       />
 
-      <section>
-        <h2 className="mb-2 font-semibold">Baseline versions</h2>
+      <Section title="Baseline versions & history" subtitle="Every saved version, what changed in it and which one is active" color="indigo">
         <PaginatedTable
+          bare
           label="baseline versions"
-          headers={["Version", "Label", "Status", "Pages", "Captured", "Duration", ""]}
+          headers={["Version", "What changed", "Status", "Pages", "Saved", "Duration", ""]}
           rows={baselines.map((b) => ({
             key: b.id,
             cells: (
               <>
                 <td className="font-medium">v{b.version} {b.id === website.activeBaselineId && <span className="badge ml-1 bg-blue-100 text-blue-800">active</span>}</td>
-                <td>{b.label ?? "—"}</td>
+                <td className="max-w-md">
+                  {b.updateInfo ? (
+                    <>
+                      <div className="font-medium text-slate-800">
+                        Updated from v{b.updateInfo.basedOnVersion}
+                        {b.updateInfo.source === "comparison" ? " (accepted from a comparison)" : ""}:{" "}
+                        <span className="font-normal text-slate-600">
+                          {[
+                            b.updateInfo.updated.length && `${b.updateInfo.updated.length} updated`,
+                            b.updateInfo.added.length && `${b.updateInfo.added.length} added`,
+                            b.updateInfo.removed.length && `${b.updateInfo.removed.length} removed`,
+                            b.updateInfo.kept.length && `${b.updateInfo.kept.length} kept (could not be captured)`,
+                          ].filter(Boolean).join(", ") || "no page changes"}
+                        </span>
+                      </div>
+                      {b.note && <div className="mt-0.5 text-sm text-indigo-800">“{b.note}”</div>}
+                      <details className="mt-1 text-xs text-slate-600">
+                        <summary className="cursor-pointer text-indigo-700 hover:underline">Show pages</summary>
+                        <ul className="mt-1 space-y-0.5">
+                          {b.updateInfo.updated.map((u) => <li key={"u" + u}><span className="text-emerald-700">↻ updated</span> {pathOf(u)}</li>)}
+                          {b.updateInfo.added.map((u) => <li key={"a" + u}><span className="text-sky-700">+ added</span> {pathOf(u)}</li>)}
+                          {b.updateInfo.removed.map((u) => <li key={"r" + u}><span className="text-rose-700">− removed</span> {pathOf(u)}</li>)}
+                          {b.updateInfo.kept.map((u) => <li key={"k" + u}><span className="text-amber-700">! not captured, previous kept</span> {pathOf(u)}</li>)}
+                        </ul>
+                      </details>
+                    </>
+                  ) : (
+                    <>
+                      <div className="font-medium text-slate-800">Full capture of the website</div>
+                      {b.label && !/^Baseline v\d+$/.test(b.label) && <div className="mt-0.5 text-sm text-indigo-800">“{b.label}”</div>}
+                    </>
+                  )}
+                </td>
                 <td><StatusBadge status={b.status} />{b.error && <div className="mt-1 max-w-xs text-xs text-red-700">{b.error}</div>}</td>
                 <td title="page × device captures">{b.stats.captured ?? 0} captures{b.stats.failed ? <span className="text-red-700"> · {b.stats.failed} failed</span> : null}{b.stats.httpErrors ? <span className="text-orange-700"> · {b.stats.httpErrors} HTTP err</span> : null}</td>
                 <td className="whitespace-nowrap text-gray-600">{fmtDate(b.finishedAt ?? b.createdAt)}</td>
@@ -86,13 +137,13 @@ export default async function WebsitePage({ params }: { params: Promise<{ id: st
               </>
             ),
           }))}
-          empty={<Empty>No baselines yet. Use “Save Website” to capture the first one.</Empty>}
+          empty={<Empty>No baselines yet. Use “Capture baseline” to capture the first one.</Empty>}
         />
-      </section>
+      </Section>
 
-      <section>
-        <h2 className="mb-2 font-semibold">Comparisons</h2>
+      <Section title="Comparisons" subtitle="Results of each Compare Website run – click a date to open it" color="amber">
         <PaginatedTable
+          bare
           label="comparisons"
           headers={["Compared on", "Baseline", "Status", "Changes", "Pages changed", "Failed"]}
           rows={comparisons.map((c) => {
@@ -113,19 +164,18 @@ export default async function WebsitePage({ params }: { params: Promise<{ id: st
           })}
           empty={<Empty>No comparisons yet.</Empty>}
         />
-      </section>
+      </Section>
 
       {otherRuns.length > 0 && (
-        <section>
-          <h2 className="mb-2 font-semibold">Other captures (comparison crawls & manual captures)</h2>
+        <Section title="Other captures" subtitle="Pages captured during comparisons and manual “capture now” checks" color="sky">
           <PaginatedTable
+            bare
             label="captures"
-            headers={["Run ID", "Kind", "Status", "Pages", "Date", ""]}
+            headers={["Kind", "Status", "Pages", "Date", ""]}
             rows={otherRuns.map((r) => ({
               key: r.id,
               cells: (
                 <>
-                  <td>#{r.id}</td>
                   <td>{r.kind}</td>
                   <td><StatusBadge status={r.status} /></td>
                   <td>{r.stats.captured ?? 0}{r.stats.failed ? ` · ${r.stats.failed} failed` : ""}</td>
@@ -135,14 +185,14 @@ export default async function WebsitePage({ params }: { params: Promise<{ id: st
               ),
             }))}
           />
-        </section>
+        </Section>
       )}
 
       <IgnoreRules websiteId={id} />
 
-      <section>
-        <h2 className="mb-2 font-semibold">Recent jobs</h2>
+      <Section title="Recent jobs" subtitle="Background work for this website – click a message for its log" color="slate">
         <PaginatedTable
+          bare
           label="jobs"
           headers={["Type", "Status", "Message", "Created"]}
           rows={jobs.map((j) => ({
@@ -158,7 +208,7 @@ export default async function WebsitePage({ params }: { params: Promise<{ id: st
           }))}
           empty={<Empty>No jobs yet.</Empty>}
         />
-      </section>
+      </Section>
     </div>
   );
 }

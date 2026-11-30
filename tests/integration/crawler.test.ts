@@ -4,8 +4,7 @@ import { useTempDataDir } from "../helpers";
 import { startFixtureServer, type FixtureServer } from "../fixtures/site-server";
 import { getRepo } from "../../core/db";
 import { createWebsite } from "../../core/services";
-import { runJob } from "../../core/jobs/handlers";
-import { createCliContext } from "../../core/jobs/context";
+import { executeJob } from "../../core/jobs/runner";
 import { getStorage } from "../../core/storage";
 import type { Job, PageData } from "../../core/types";
 
@@ -19,7 +18,10 @@ async function runQueuedJob(job: Job) {
   const repo = getRepo();
   const claimed = await repo.claimNextJob();
   expect(claimed?.id).toBe(job.id);
-  return runJob(createCliContext(claimed!));
+  // Same path as the real worker: the job is marked completed/failed afterwards.
+  const res = await executeJob(claimed!);
+  if (!res.ok) throw new Error(res.error);
+  return res.result!;
 }
 
 beforeAll(async () => {
@@ -99,6 +101,45 @@ describe("crawler: public website baseline", () => {
     expect(result.version).toBe(2);
     expect((await repo.getWebsite(w.id))!.activeBaselineId).toBe(v1.id); // setActive false keeps v1 active
     expect(await repo.listPages(v1.id)).toEqual(v1Pages); // v1 untouched
+  }, 120_000);
+});
+
+describe("baseline: update selected pages", () => {
+  it("creates a new version re-capturing only the chosen pages, adding and removing pages, keeping the rest", async () => {
+    const repo = getRepo();
+    const { startBaselineUpdate } = await import("../../core/services");
+    const w = (await repo.listWebsites()).find((x) => x.name === "Fixture")!;
+    const base = (await repo.getRun(w.activeBaselineId!))!;
+    const basePages = await repo.listPages(base.id);
+    const job = await startBaselineUpdate(w.id, { urls: ["/contact", "/promo"], removeUrls: ["/privacy"], note: "Contact form approved" });
+    const res = await runQueuedJob(job);
+    await repo.updateJob(job.id, { status: "completed" });
+
+    const run = (await repo.getRun(res.runId as number))!;
+    expect(run.parentRunId).toBe(base.id);
+    expect(run.note).toBe("Contact form approved");
+    expect((await repo.getWebsite(w.id))!.activeBaselineId).toBe(run.id);
+    const path = (u: string) => new URL(u).pathname;
+    expect(run.updateInfo?.updated.map(path)).toEqual(["/contact"]);
+    expect(run.updateInfo?.added.map(path)).toEqual(["/promo"]);
+    expect(run.updateInfo?.removed.map(path)).toEqual(["/privacy"]);
+
+    const pages = await repo.listPages(run.id);
+    const paths = new Set(pages.map((p) => path(p.url)));
+    expect(paths.has("/privacy")).toBe(false);
+    expect(paths.has("/promo")).toBe(true);
+    for (const device of base.devices) {
+      const contact = pages.find((p) => path(p.url) === "/contact" && p.device === device)!;
+      const oldContact = basePages.find((p) => path(p.url) === "/contact" && p.device === device)!;
+      expect(contact.sourceRunId).toBeNull(); // freshly captured in this version
+      expect(contact.screenshotPath).not.toBe(oldContact.screenshotPath);
+      const about = pages.find((p) => path(p.url) === "/about" && p.device === device)!;
+      const oldAbout = basePages.find((p) => path(p.url) === "/about" && p.device === device)!;
+      expect(about.sourceRunId).toBe(base.id); // carried over unchanged
+      expect(about.screenshotPath).toBe(oldAbout.screenshotPath); // same stored file, no copy
+      expect(about.capturedAt).toBe(oldAbout.capturedAt);
+    }
+    expect(await repo.listPages(base.id)).toEqual(basePages); // previous version untouched
   }, 120_000);
 });
 

@@ -7,7 +7,7 @@ export type RunKind = "baseline" | "comparison" | "capture";
 export type RunStatus = "queued" | "running" | "completed" | "partial" | "failed" | "cancelled";
 export type PageStatus = "captured" | "http_error" | "failed";
 
-export type JobType = "baseline" | "compare" | "capture" | "recompare";
+export type JobType = "baseline" | "compare" | "capture" | "recompare" | "baseline_update";
 export type JobStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
 
 export type ChangeCategory =
@@ -63,6 +63,23 @@ export interface CrawlRun {
   createdAt: string;
   startedAt: string | null;
   finishedAt: string | null;
+  /** Baseline this version was built from (partial updates). */
+  parentRunId: number | null;
+  /** User note describing the version. */
+  note: string | null;
+  /** What changed in a partial update (null for a full baseline). */
+  updateInfo: BaselineUpdateInfo | null;
+}
+
+export interface BaselineUpdateInfo {
+  mode: "partial";
+  source: "crawl" | "comparison";
+  basedOnVersion: number | null;
+  updated: string[];
+  added: string[];
+  removed: string[];
+  /** Selected pages that could not be captured – the previous capture was kept. */
+  kept: string[];
 }
 
 export interface RunStats {
@@ -98,6 +115,8 @@ export interface PageCapture {
   loadMs: number | null;
   attempts: number;
   capturedAt: string;
+  /** Version the capture was originally made in, when carried over unchanged into a later version (null = this run). */
+  sourceRunId?: number | null;
 }
 
 export interface LinkCheck {
