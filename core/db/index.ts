@@ -11,6 +11,9 @@ export function getRepo(): Repository {
   if (!g.__wcmRepo) {
     // Future: if (process.env.DATABASE_URL) return new PostgresRepository(...)
     g.__wcmRepo = new SqliteRepository(getConfig().dbPath);
+  } else if (!(g.__wcmRepo instanceof SqliteRepository)) {
+    // Dev hot reload loaded a new version of the class: keep the open connection, use the new methods.
+    Object.setPrototypeOf(g.__wcmRepo, SqliteRepository.prototype);
   }
   return g.__wcmRepo;
 }

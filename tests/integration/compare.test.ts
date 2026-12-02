@@ -214,6 +214,47 @@ describe("automatic comparison v1 → v2", () => {
     expect(run2.updateInfo?.updated.map((u) => new URL(u).pathname)).toEqual(["/contact"]);
   }, 120_000);
 
+  it("deletes an older baseline version with its comparisons, keeping files newer versions still use", async () => {
+    const repo = getRepo();
+    const storage = getStorage();
+    const { deleteBaselineVersion } = await import("../../core/services");
+    const websiteId = (await repo.getComparison(comparisonId))!.websiteId;
+    const active = (await repo.getWebsite(websiteId))!.activeBaselineId!;
+    const baselines = await repo.listRuns(websiteId, "baseline");
+    const v2 = baselines.find((b) => b.version === 2)!;
+    expect(v2.id).not.toBe(active);
+    const v2Comparisons = (await repo.listComparisons(websiteId)).filter((c) => c.baselineRunId === v2.id);
+    expect(v2Comparisons.length).toBeGreaterThan(0); // the recompare above
+    const activePages = await repo.listPages(active);
+
+    // A wrong confirmation deletes nothing.
+    await expect(deleteBaselineVersion(websiteId, v2.id, "v9")).rejects.toThrow(/Type v2 to confirm/);
+    expect(await repo.getRun(v2.id)).not.toBeNull();
+
+    const res = await deleteBaselineVersion(websiteId, v2.id, "v2");
+    expect(res).toEqual({ version: 2, deletedComparisons: v2Comparisons.length, wasActive: false, newActiveVersion: null });
+    expect((await repo.getWebsite(websiteId))!.activeBaselineId).toBe(active); // active version unchanged
+    expect(await repo.getRun(v2.id)).toBeNull();
+    expect(await repo.listPages(v2.id)).toEqual([]);
+    for (const c of v2Comparisons) expect(await repo.getComparison(c.id)).toBeNull();
+    // Other versions and the comparison against v1 (and its crawl, still used) are untouched.
+    expect((await repo.listRuns(websiteId, "baseline")).map((b) => b.version)).not.toContain(2);
+    expect(await repo.getComparison(comparisonId)).not.toBeNull();
+    expect(await repo.getRun((await repo.getComparison(comparisonId))!.currentRunId)).not.toBeNull();
+    // Files of the active version (copied from older captures) still exist.
+    for (const p of activePages) if (p.screenshotPath) expect(await storage.exists(p.screenshotPath)).toBe(true);
+
+    // Deleting the active version: the newest remaining usable version (v1) becomes active.
+    const activeVersion = baselines.find((b) => b.id === active)!.version;
+    const v1 = baselines.find((b) => b.version === 1)!;
+    const v1Pages = await repo.listPages(v1.id);
+    const res2 = await deleteBaselineVersion(websiteId, active, `v${activeVersion}`);
+    expect(res2).toMatchObject({ version: activeVersion, wasActive: true, newActiveVersion: 1 });
+    expect((await repo.getWebsite(websiteId))!.activeBaselineId).toBe(v1.id);
+    expect(await repo.getRun(active)).toBeNull();
+    for (const p of v1Pages) if (p.screenshotPath) expect(await storage.exists(p.screenshotPath)).toBe(true);
+  }, 120_000);
+
   it("deletes a website with all its data and files, leaving other websites untouched", async () => {
     const repo = getRepo();
     const storage = getStorage();

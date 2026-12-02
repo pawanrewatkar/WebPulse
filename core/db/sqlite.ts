@@ -392,6 +392,56 @@ export class SqliteRepository implements Repository {
     })();
   }
 
+  async deleteBaselineRun(websiteId: number, runId: number) {
+    return this.db.transaction(() => {
+      const run = this.db.prepare("SELECT id FROM crawl_runs WHERE id = ? AND website_id = ? AND kind = 'baseline'").get(runId, websiteId) as Row | undefined;
+      if (!run) throw new Error("Baseline version not found for this website");
+      // Deleting the active version: the newest remaining usable version becomes active (none left → no active baseline).
+      const w = this.db.prepare("SELECT active_baseline_id FROM websites WHERE id = ?").get(websiteId) as Row | undefined;
+      let newActiveRunId: number | null | undefined; // undefined = active baseline unchanged
+      if (w?.active_baseline_id === runId) {
+        const next = this.db
+          .prepare("SELECT id FROM crawl_runs WHERE website_id = ? AND kind = 'baseline' AND id <> ? AND status IN ('completed','partial') ORDER BY version DESC LIMIT 1")
+          .get(websiteId, runId) as Row | undefined;
+        newActiveRunId = (next?.id as number | undefined) ?? null;
+        this.db.prepare("UPDATE websites SET active_baseline_id = ?, updated_at = ? WHERE id = ?").run(newActiveRunId, now(), websiteId);
+      }
+
+      const col = (sql: string, ...p: unknown[]) => (this.db.prepare(sql).all(...p) as Row[]).map((r) => Object.values(r)[0] as number);
+      const comparisonIds = col("SELECT id FROM comparisons WHERE baseline_run_id = ?", runId);
+      const currentRunIds = col("SELECT DISTINCT current_run_id FROM comparisons WHERE baseline_run_id = ?", runId);
+      this.db.prepare("DELETE FROM changes WHERE comparison_id IN (SELECT id FROM comparisons WHERE baseline_run_id = ?)").run(runId);
+      this.db.prepare("DELETE FROM comparisons WHERE baseline_run_id = ?").run(runId);
+      // Comparison crawls that no remaining comparison uses go too (baselines and manual captures are kept).
+      const orphanRuns = currentRunIds.filter(
+        (id) =>
+          !this.db.prepare("SELECT 1 FROM comparisons WHERE current_run_id = ? OR baseline_run_id = ?").get(id, id) &&
+          (this.db.prepare("SELECT kind FROM crawl_runs WHERE id = ?").get(id) as Row | undefined)?.kind === "comparison",
+      );
+      const runIds = [runId, ...orphanRuns];
+      const inList = runIds.map(() => "?").join(",");
+      const pages = this.db.prepare(`SELECT id, screenshot_path, thumb_path, dom_path, data_path FROM pages WHERE run_id IN (${inList})`).all(...runIds) as Row[];
+      this.db.prepare(`DELETE FROM link_checks WHERE run_id IN (${inList})`).run(...runIds);
+      this.db.prepare(`DELETE FROM pages WHERE run_id IN (${inList})`).run(...runIds);
+      this.db.prepare(`UPDATE crawl_runs SET parent_run_id = NULL WHERE parent_run_id IN (${inList})`).run(...runIds);
+      this.db.prepare(`DELETE FROM crawl_runs WHERE id IN (${inList})`).run(...runIds);
+
+      // Files under these runs that other versions still use (pages copied by "Update selected pages").
+      const stillUsed = new Set<string>();
+      const sharedRunIds: number[] = [];
+      for (const id of runIds) {
+        const like = `runs/${id}/%`;
+        const rows = this.db
+          .prepare("SELECT screenshot_path, thumb_path, dom_path, data_path FROM pages WHERE screenshot_path LIKE ? OR thumb_path LIKE ? OR dom_path LIKE ? OR data_path LIKE ?")
+          .all(like, like, like, like) as Row[];
+        if (rows.length) sharedRunIds.push(id);
+        for (const r of rows) for (const p of Object.values(r)) if (p) stillUsed.add(p as string);
+      }
+      const unusedFiles = [...new Set(pages.flatMap((p) => [p.screenshot_path, p.thumb_path, p.dom_path, p.data_path]).filter((p): p is string => !!p && !stillUsed.has(p)))];
+      return { runIds, comparisonIds, pageIds: pages.map((p) => p.id as number), unusedFiles, sharedRunIds, newActiveRunId };
+    })();
+  }
+
   // ---------------- Runs ----------------
   async createRun(input: { websiteId: number; kind: CrawlRun["kind"]; label?: string | null; devices: string[]; jobId?: number | null; settingsSnapshot: any; parentRunId?: number | null; note?: string | null }) {
     const id = this.db.transaction(() => {

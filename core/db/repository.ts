@@ -45,6 +45,15 @@ export interface Repository {
    * comparisons, changes, ignore rules, jobs, job logs). Returns ids needed to clean up stored files.
    */
   deleteWebsite(id: number): Promise<{ runIds: number[]; comparisonIds: number[]; pageIds: number[] }>;
+  /**
+   * Permanently deletes one baseline version, the comparisons made against it and their comparison crawls.
+   * If it was the active version, the newest remaining usable version becomes active (`newActiveRunId`;
+   * null = none left, undefined = active version unchanged). Files still used by other versions are reported as shared.
+   */
+  deleteBaselineRun(
+    websiteId: number,
+    runId: number,
+  ): Promise<{ runIds: number[]; comparisonIds: number[]; pageIds: number[]; unusedFiles: string[]; sharedRunIds: number[]; newActiveRunId?: number | null }>;
 
   // Crawl runs (baselines, comparison crawls, ad-hoc captures)
   createRun(input: { websiteId: number; kind: RunKind; label?: string | null; devices: Device[]; jobId?: number | null; settingsSnapshot: WebsiteSettings; parentRunId?: number | null; note?: string | null }): Promise<CrawlRun>;

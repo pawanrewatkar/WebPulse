@@ -6,6 +6,7 @@ import WebsiteActions, { RestoreBaselineButton } from "@/components/WebsiteActio
 import WorkerStatus from "@/components/WorkerStatus";
 import IgnoreRules from "@/components/IgnoreRules";
 import DeleteWebsiteButton from "@/components/DeleteWebsiteButton";
+import DeleteBaselineButton from "@/components/DeleteBaselineButton";
 import PaginatedTable from "@/components/Paginated";
 import { fmtDate, fmtDuration } from "@/lib/format";
 
@@ -132,6 +133,17 @@ export default async function WebsitePage({ params }: { params: Promise<{ id: st
                       <Link className="btn py-0.5 text-xs" href={`/explorer?website=${id}&run=${b.id}`}>Explore</Link>
                       {b.id !== website.activeBaselineId && <RestoreBaselineButton websiteId={id} runId={b.id} version={b.version} />}
                     </>
+                  )}
+                  {b.status !== "queued" && b.status !== "running" && (
+                    <DeleteBaselineButton
+                      websiteId={id}
+                      runId={b.id}
+                      version={b.version}
+                      comparisons={comparisons.filter((c) => c.baselineRunId === b.id).length}
+                      busy={!!activeJob}
+                      isActive={b.id === website.activeBaselineId}
+                      nextActiveVersion={usableBaselines.find((x) => x.id !== b.id)?.version ?? null}
+                    />
                   )}
                 </td>
               </>

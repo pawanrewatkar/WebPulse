@@ -271,6 +271,51 @@ export async function deleteWebsite(websiteId: number, confirmName: string): Pro
   return { deletedRuns: runIds.length, deletedComparisons: comparisonIds.length };
 }
 
+/**
+ * Permanently deletes a baseline version together with the comparisons made against it. Only ever done on
+ * explicit user request with the version number typed as confirmation. When the active version is deleted,
+ * the newest remaining usable version becomes active (`newActiveVersion`; null when none is left).
+ * Stored files that other versions still use (pages copied by "Update selected pages") are kept.
+ */
+export async function deleteBaselineVersion(
+  websiteId: number,
+  runId: number,
+  confirmVersion: string,
+): Promise<{ version: number | null; deletedComparisons: number; wasActive: boolean; newActiveVersion: number | null }> {
+  await requireWebsite(websiteId);
+  const run = await getRepo().getRun(runId);
+  if (!run || run.websiteId !== websiteId || run.kind !== "baseline") throw new ServiceError("Baseline version not found", 404);
+  if ((confirmVersion ?? "").trim().replace(/^v/i, "") !== String(run.version)) throw new ServiceError(`Type v${run.version} to confirm. Nothing was deleted.`);
+  const active = await getRepo().hasActiveJob(websiteId);
+  if (active) throw new ServiceError(`A ${active.type} job is ${active.status} for this website. Wait for it to finish before deleting a baseline version.`, 409);
+
+  let res: Awaited<ReturnType<ReturnType<typeof getRepo>["deleteBaselineRun"]>>;
+  try {
+    res = await getRepo().deleteBaselineRun(websiteId, runId);
+  } catch (e) {
+    throw new ServiceError((e as Error).message);
+  }
+
+  // Stored files: best effort after the database rows are gone (a leftover file is harmless, a dangling row is not).
+  const storage = getStorage();
+  const pageSet = new Set(res.pageIds.map(String));
+  const shared = new Set(res.sharedRunIds);
+  const removals: Promise<void>[] = [
+    // Whole run folder when nothing in it is used any more; otherwise only the unused files.
+    ...res.runIds.map((id) => (shared.has(id) ? storage.remove(`runs/${id}/discovered.json`) : storage.remove(`runs/${id}`))),
+    ...res.unusedFiles.filter((f) => shared.has(Number(f.split("/")[1]))).map((f) => storage.remove(f)),
+    ...res.comparisonIds.flatMap((id) => [storage.remove(storageKeys.comparison(id)), storage.remove(storageKeys.report(id, "xlsx")), storage.remove(storageKeys.report(id, "pdf"))]),
+  ];
+  for (const dir of await storage.list("manual")) {
+    const [a, b] = dir.split("-");
+    if (pageSet.has(a) || pageSet.has(b)) removals.push(storage.remove(`manual/${dir}`));
+  }
+  await Promise.allSettled(removals);
+  const wasActive = res.newActiveRunId !== undefined;
+  const newActiveVersion = res.newActiveRunId ? ((await getRepo().getRun(res.newActiveRunId))?.version ?? null) : null;
+  return { version: run.version, deletedComparisons: res.comparisonIds.length, wasActive, newActiveVersion };
+}
+
 /** Shape sent to the browser: never includes credentials. */
 export function publicWebsite(w: Website) {
   return w;
