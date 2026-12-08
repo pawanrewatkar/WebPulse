@@ -21,6 +21,13 @@ export interface DetectContext {
   linkChecksBefore: Map<string, LinkCheck>;
   linkChecksAfter: Map<string, LinkCheck>;
   device: string;
+  /** Saved HTML of both pages: an image still referenced there (e.g. not yet lazy-loaded) is not "added"/"removed". */
+  htmlBefore?: string | null;
+  htmlAfter?: string | null;
+  /** false: leave out changes visitors cannot see (see isHiddenChange). */
+  includeHidden?: boolean;
+  /** Do not report changes that are only an added/removed space. */
+  ignoreSpacing?: boolean;
 }
 
 const MAX_CONTENT_CHANGES = 40;
@@ -42,7 +49,29 @@ const imageKey = (src: string) => {
   }
 };
 
+/**
+ * Changes a visitor cannot see on the page: meta tags (except a new redirect), code structure, image alt text,
+ * and links/buttons whose visible text is unchanged but whose address changed.
+ */
+export function isHiddenChange(d: Detected, before: PageData, after: PageData): boolean {
+  if (d.category === "structure") return true;
+  if (d.category === "metadata") return !/redirects/.test(d.description);
+  if (d.category === "image" && d.changeType === "modified" && /alt text/i.test(d.description)) return true;
+  if (d.category === "cta" && /points to a different URL/.test(d.description)) return true;
+  if (d.category === "link" && (d.changeType === "removed" || d.changeType === "added")) {
+    const text = (d.changeType === "removed" ? d.expected : d.actual)?.split(" → ")[0]?.trim();
+    const other = d.changeType === "removed" ? after : before;
+    return !!text && text !== "(no text)" && other.links.some((l) => (l.text || "").trim() === text);
+  }
+  return false;
+}
+
 export function detectChanges(before: PageData, after: PageData, ctx: DetectContext): Detected[] {
+  const all = detectAll(before, after, ctx);
+  return ctx.includeHidden === false ? all.filter((d) => !isHiddenChange(d, before, after)) : all;
+}
+
+function detectAll(before: PageData, after: PageData, ctx: DetectContext): Detected[] {
   return [
     ...detectMetadata(before, after, ctx),
     ...detectHeadings(before, after, ctx),
@@ -132,6 +161,29 @@ export function detectCtas(b: PageData, a: PageData, ctx: DetectContext): Detect
   return out;
 }
 
+const TAG_NAME: Record<string, string> = { p: "a paragraph", li: "a list item", a: "a link", button: "a button", td: "a table cell", th: "a table heading", label: "a form label", blockquote: "a quote", figcaption: "an image caption" };
+const shorten = (s: string, n = 60) => (s.length > n ? s.slice(0, n) + "…" : s);
+
+/** One short sentence saying what exactly changed, e.g. 'Spacing changed in a paragraph: a space was added after "healing."'. */
+export function describeTextChange(before: string, after: string, tag: string): { text: string; spacingOnly: boolean } {
+  const where = /^h[1-6]$/.test(tag) ? "a heading" : (TAG_NAME[tag] ?? "a text block");
+  if (before.replace(/\s+/g, "") === after.replace(/\s+/g, "")) {
+    let i = 0;
+    while (i < before.length && before[i] === after[i]) i++;
+    const added = after.length > before.length;
+    const prev = (added ? after : before).slice(0, i).trimEnd().split(" ").pop() ?? "";
+    return { text: `Spacing changed in ${where}: a space was ${added ? "added" : "removed"} after “${shorten(prev, 40)}”`, spacingOnly: true };
+  }
+  const A = before.split(" "), B = after.split(" ");
+  let s = 0;
+  while (s < A.length && s < B.length && A[s] === B[s]) s++;
+  let e = 0;
+  while (e < A.length - s && e < B.length - s && A[A.length - 1 - e] === B[B.length - 1 - e]) e++;
+  const was = A.slice(s, A.length - e).join(" "), now = B.slice(s, B.length - e).join(" ");
+  const what = !was ? `added “${shorten(now)}”` : !now ? `removed “${shorten(was)}”` : `“${shorten(was)}” → “${shorten(now)}”`;
+  return { text: `Text changed in ${where}: ${what}`, spacingOnly: false };
+}
+
 export function detectContent(b: PageData, a: PageData, ctx: DetectContext): Detected[] {
   const prep = (d: PageData) =>
     d.textBlocks.map((t) => ({ ...t, n: normalizeText(t.text, ctx.textFilters) })).filter((t) => /[\p{L}\p{N}]/u.test(t.n)); // skip separators/punctuation-only
@@ -149,7 +201,9 @@ export function detectContent(b: PageData, a: PageData, ctx: DetectContext): Det
       });
       if (best >= 0 && (bestScore >= 0.3 || (hunk.removed.length === 1 && hunk.added.length === 1))) {
         const x = added.splice(best, 1)[0];
-        out.push({ category: "content", changeType: "modified", severity: "medium", description: `Text changed (${r.tag})`, expected: truncate(r.n, 1000), actual: truncate(x.n, 1000), selector: x.selector, beforeBox: r.box, afterBox: x.box });
+        const td = describeTextChange(r.n, x.n, r.tag);
+        if (td.spacingOnly && ctx.ignoreSpacing) continue;
+        out.push({ category: "content", changeType: "modified", severity: td.spacingOnly ? "low" : "medium", description: td.text, expected: truncate(r.n, 1000), actual: truncate(x.n, 1000), selector: x.selector, beforeBox: r.box, afterBox: x.box });
       } else removedLeft.push(r);
     }
     if (removedLeft.length > 3) {
@@ -166,9 +220,12 @@ export function detectContent(b: PageData, a: PageData, ctx: DetectContext): Det
   return out;
 }
 
+/** Ids/selectors without random numbers that some widgets generate on every page load (e.g. form#ctct-form-889285100). */
+export const stableId = (s: string | null | undefined) => (s ?? "").replace(/\d{5,}/g, "N").replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, "U");
+
 export function detectSections(b: PageData, a: PageData, ctx: DetectContext): Detected[] {
   const sig = (s: PageData["sections"][number]) =>
-    `${s.tag}${s.id ? "#" + s.id : s.classes ? "." + s.classes.split(" ")[0] : ""}${s.heading ? ` "${normalizeText(s.heading, ctx.textFilters)}"` : ""}`;
+    `${s.tag}${s.id ? "#" + stableId(s.id) : s.classes ? "." + s.classes.split(" ")[0] : ""}${s.heading ? ` "${normalizeText(s.heading, ctx.textFilters)}"` : ""}`;
   // Only top-level-ish, meaningful sections (with id, role, heading or landmark tag).
   const keep = (s: PageData["sections"][number]) => !!(s.id || s.heading || s.role || ["header", "nav", "main", "footer", "aside", "form"].includes(s.tag));
   const out: Detected[] = [];
@@ -176,7 +233,7 @@ export function detectSections(b: PageData, a: PageData, ctx: DetectContext): De
     const addedSigs = new Set(hunk.added.map(sig));
     for (const r of hunk.removed) {
       // A section whose heading changed shows up as remove+add with the same tag/id: report as modified.
-      const twin = hunk.added.find((x) => x.tag === r.tag && x.id && x.id === r.id);
+      const twin = hunk.added.find((x) => x.tag === r.tag && x.id && stableId(x.id) === stableId(r.id));
       if (twin) {
         addedSigs.delete(sig(twin));
         out.push({ category: "section", changeType: "modified", severity: "medium", description: `Section ${sig(twin).split(" ")[0]} changed`, expected: sig(r), actual: sig(twin), selector: twin.selector, beforeBox: r.box, afterBox: twin.box });
@@ -199,8 +256,17 @@ export function detectImages(b: PageData, a: PageData, ctx: DetectContext): Dete
   };
   const mb = group(b);
   const ma = group(a);
-  const removed = [...mb.entries()].filter(([k]) => !ma.has(k)).map(([, v]) => v);
-  const added = [...ma.entries()].filter(([k]) => !mb.has(k)).map(([, v]) => v);
+  const inHtml = (html: string | null | undefined, src: string) => {
+    if (!html) return false;
+    try {
+      const p = new URL(src).pathname;
+      return p.length > 5 && html.includes(p);
+    } catch {
+      return false;
+    }
+  };
+  const removed = [...mb.entries()].filter(([k, v]) => !ma.has(k) && !inHtml(ctx.htmlAfter, v.src)).map(([, v]) => v);
+  const added = [...ma.entries()].filter(([k, v]) => !mb.has(k) && !inHtml(ctx.htmlBefore, v.src)).map(([, v]) => v);
 
   const isBroken = (img: PageData["images"][number], checks: Map<string, LinkCheck>) => {
     if (img.loaded) return { broken: false, verified: true, status: null as number | null };
@@ -229,7 +295,7 @@ export function detectImages(b: PageData, a: PageData, ctx: DetectContext): Dete
     const y = mb.get(k);
     if (!y) continue;
     if (normalizeText(y.alt, []) !== normalizeText(x.alt, []))
-      out.push({ category: "image", changeType: "modified", severity: "low", description: "Image alt text changed", expected: y.alt || "(empty)", actual: x.alt || "(empty)", selector: x.selector, beforeBox: y.box, afterBox: x.box });
+      out.push({ category: "image", changeType: "modified", severity: "low", description: "Image alt text changed (the hidden description used by Google and screen readers; the picture is the same)", expected: y.alt || "(empty)", actual: x.alt || "(empty)", selector: x.selector, beforeBox: y.box, afterBox: x.box });
     const nowBroken = isBroken(x, ctx.linkChecksAfter);
     const wasBroken = isBroken(y, ctx.linkChecksBefore);
     if (nowBroken.broken && !wasBroken.broken) out.push(brokenImage(x, nowBroken));
@@ -300,8 +366,8 @@ export function detectLinks(b: PageData, a: PageData, ctx: DetectContext): Detec
 
 export function detectForms(b: PageData, a: PageData): Detected[] {
   const out: Detected[] = [];
-  const key = (f: PageData["forms"][number]) => f.action || f.selector;
-  const fields = (f: PageData["forms"][number]) => f.fields.map((x) => `${x.name || x.label}:${x.type}`);
+  const key = (f: PageData["forms"][number]) => stableId(f.action || f.selector);
+  const fields = (f: PageData["forms"][number]) => f.fields.map((x) => `${stableId(x.name || x.label)}:${x.type}`);
   const mb = new Map(b.forms.map((f) => [key(f), f]));
   const ma = new Map(a.forms.map((f) => [key(f), f]));
   for (const [k, f] of mb) {

@@ -11,14 +11,56 @@ import type { QuickCheckResult } from "@core/compare/source";
 import { useLockBodyScroll } from "@/lib/useLockBodyScroll";
 
 /** Polls a job until it ends; returns the job (completed, failed or cancelled). */
-async function waitForJob(id: number, onMessage: (m: string) => void) {
+async function waitForJob(id: number, onMessage: (m: string, progress: number) => void) {
   for (;;) {
     await new Promise((r) => setTimeout(r, 2000));
     const j = await fetch(`/api/jobs/${id}`, { cache: "no-store" }).then((r) => r.json()).then((d) => d.job ?? d).catch(() => null);
     if (!j) continue;
     if (j.status === "completed" || j.status === "failed" || j.status === "cancelled") return j;
-    if (j.message) onMessage(j.message);
+    if (j.message) onMessage(j.message, j.progress ?? 0);
   }
+}
+
+/** "Also report spacing changes" option shown before a comparison starts. */
+function SpacingOption({ value, onChange }: { value: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <label className="flex cursor-pointer items-start gap-2 text-sm text-slate-700">
+      <input type="checkbox" className="mt-1" checked={value} onChange={(e) => onChange(e.target.checked)} />
+      <span>
+        <strong>Also report spacing changes</strong>
+        <span className="block text-xs text-slate-500">e.g. a space added or removed between words (“healing.Alyssa” → “healing. Alyssa”). Untick to ignore them.</span>
+      </span>
+    </label>
+  );
+}
+
+/** Which devices to check: both, desktop only or mobile only. */
+function DeviceOption({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  return (
+    <div className="mb-3 text-sm text-slate-700">
+      <strong>Devices to check</strong>
+      <div className="mt-1 flex flex-wrap gap-4">
+        {[["both", "Desktop + mobile"], ["desktop", "Desktop only"], ["mobile", "Mobile only"]].map(([v, l]) => (
+          <label key={v} className="flex cursor-pointer items-center gap-1.5">
+            <input type="radio" name="compare-devices" checked={value === v} onChange={() => onChange(v)} />
+            {l}
+          </label>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function HiddenOption({ value, onChange }: { value: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <label className="mt-3 flex cursor-pointer items-start gap-2 text-sm text-slate-700">
+      <input type="checkbox" className="mt-1" checked={value} onChange={(e) => onChange(e.target.checked)} />
+      <span>
+        <strong>Also report hidden changes</strong>
+        <span className="block text-xs text-slate-500">Things visitors cannot see: image descriptions (alt text), Google/meta tags, link addresses behind unchanged text, code structure. Untick to report only visible changes.</span>
+      </span>
+    </label>
+  );
 }
 
 function QuickCheckDialog({ result, websiteId, onClose }: { result: QuickCheckResult; websiteId: number; onClose: () => void }) {
@@ -79,6 +121,12 @@ export default function WebsiteActions(props: {
   }
 
   const [quick, setQuick] = useState<string | null>(null);
+  const [quickPct, setQuickPct] = useState<number | null>(null);
+  const [checkSpacing, setCheckSpacing] = useState(false);
+  const [fullAsk, setFullAsk] = useState(false);
+  const [devicePick, setDevicePick] = useState("both");
+  const [checkHidden, setCheckHidden] = useState(false);
+  const devicesBody = devicePick === "both" ? {} : { devices: [devicePick] };
   const [quickResult, setQuickResult] = useState<QuickCheckResult | null>(null);
   async function quickCheck() {
     setError(null);
@@ -86,8 +134,13 @@ export default function WebsiteActions(props: {
     const data = await res.json().catch(() => ({}));
     if (!res.ok) return setError(data.error ?? `Request failed (${res.status})`);
     setQuick("Quick check…");
-    const j = await waitForJob(data.job.id, (m) => setQuick(m.replace(/: http.*/, "")));
+    setQuickPct(0);
+    const j = await waitForJob(data.job.id, (m, p) => {
+      setQuick(m.replace(/: http.*/, ""));
+      setQuickPct(p);
+    });
     setQuick(null);
+    setQuickPct(null);
     router.refresh();
     if (j.status !== "completed") return setError(j.error ?? "Quick check failed");
     setQuickResult(j.result as QuickCheckResult);
@@ -176,9 +229,34 @@ export default function WebsiteActions(props: {
               </option>
             ))}
           </select>
-          <button className="btn-primary" disabled={busy || !!jobId || !baselineId} onClick={() => post(`/api/websites/${props.websiteId}/compare`, { baselineRunId: baselineId })}>
+          <button className="btn-primary" disabled={busy || !!jobId || !baselineId} onClick={() => setFullAsk(true)}>
             Full comparison
           </button>
+          {fullAsk && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" onClick={() => !busy && setFullAsk(false)}>
+              <div role="dialog" aria-modal="true" className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+                <h2 className="text-lg font-semibold text-slate-900">Full comparison</h2>
+                <p className="mt-1 mb-4 text-sm text-slate-600">Every page is captured again and compared with the selected baseline.</p>
+                <DeviceOption value={devicePick} onChange={setDevicePick} />
+                <SpacingOption value={checkSpacing} onChange={setCheckSpacing} />
+                <HiddenOption value={checkHidden} onChange={setCheckHidden} />
+                <div className="mt-5 flex justify-end gap-2">
+                  <button type="button" className="btn" onClick={() => setFullAsk(false)} disabled={busy}>Cancel</button>
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    disabled={busy}
+                    onClick={async () => {
+                      await post(`/api/websites/${props.websiteId}/compare`, { baselineRunId: baselineId, checkSpacing, checkHidden, ...devicesBody });
+                      setFullAsk(false);
+                    }}
+                  >
+                    {busy ? "Starting…" : "Start comparison"}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
           <button className="btn ml-2" disabled={busy || !!jobId || !baselineId || !!quick} onClick={quickCheck} title="Compare page source over HTTP – fast, no screenshots">
             {quick ?? "Quick check (source code)"}
           </button>
@@ -186,6 +264,14 @@ export default function WebsiteActions(props: {
           <button className="btn ml-2" disabled={busy || !!jobId || !baselineId} onClick={pickCompare} title="Choose the pages to compare instead of the whole website">
             Compare selected pages
           </button>
+          {quickPct !== null && (
+            <div className="mt-2 w-full max-w-md" title={quick ?? ""}>
+              <div className="h-2 overflow-hidden rounded-full bg-slate-200">
+                <div className="h-full rounded-full bg-indigo-600 transition-all" style={{ width: `${Math.max(3, Math.round(quickPct * 100))}%` }} />
+              </div>
+              <div className="mt-1 text-xs text-slate-500">Quick check running… {Math.round(quickPct * 100)}%</div>
+            </div>
+          )}
           {picker && (
             <PagePicker
               title={picker.mode === "compare" ? "Compare selected pages" : `Choose pages for baseline v${props.nextVersion}`}
@@ -200,11 +286,12 @@ export default function WebsiteActions(props: {
               error={error}
               confirmLabel={(n) => (picker.mode === "compare" ? `Compare ${n} page(s)` : `Create baseline from ${n} page(s)`)}
               onClose={() => setPicker(null)}
+              extra={picker.mode === "compare" ? <><DeviceOption value={devicePick} onChange={setDevicePick} /><SpacingOption value={checkSpacing} onChange={setCheckSpacing} /><HiddenOption value={checkHidden} onChange={setCheckHidden} /></> : undefined}
               onConfirm={async (urls) => {
                 await post(
                   picker.mode === "compare" ? `/api/websites/${props.websiteId}/compare` : `/api/websites/${props.websiteId}/baseline`,
                   picker.mode === "compare"
-                    ? { baselineRunId: baselineId, urls }
+                    ? { baselineRunId: baselineId, urls, checkSpacing, checkHidden, ...devicesBody }
                     : { urls, label: label || undefined, setActive: true, confirmNewVersion: props.hasActiveBaseline },
                 );
                 setPicker(null);

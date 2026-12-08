@@ -28,10 +28,10 @@ export default async function JobsPage() {
               <td>{websites.find((w) => w.id === j.websiteId)?.name ?? "—"}</td>
               <td><StatusBadge status={j.status} /></td>
               <td>{Math.round(j.progress * 100)}%</td>
-              <td className="max-w-md truncate"><Link href={`/jobs/${j.id}`} className="text-blue-700 hover:underline" title="Open job details and log">{j.error ?? j.message ?? "View details"}</Link></td>
+              <td><Link href={`/jobs/${j.id}`} className="block max-w-xs truncate text-blue-700 hover:underline" title="Open job details and log">{j.error ?? j.message ?? "View details"}</Link></td>
               <td className="whitespace-nowrap text-gray-500">{fmtDate(j.createdAt)}</td>
               <td className="whitespace-nowrap text-gray-500">{fmtDate(j.finishedAt)}</td>
-              <td><DeleteRowButton url={`/api/jobs/${j.id}`} disabled={j.status === "queued" || j.status === "running"} disabledTitle="Cancel it or wait for it to finish first" confirmText="Delete this job and its log? Baselines and comparisons it created are kept." /></td>
+              <td className="whitespace-nowrap"><DeleteRowButton url={`/api/jobs/${j.id}`} disabled={j.status === "queued" || j.status === "running"} disabledTitle="Cancel it or wait for it to finish first" confirmText="Delete this job and its log? Baselines and comparisons it created are kept." /></td>
             </>
           ),
         }))}

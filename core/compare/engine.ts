@@ -71,10 +71,12 @@ export async function comparePagePair(
   settings: WebsiteSettings,
   checks: { before: LinkCheck[]; after: LinkCheck[] },
   outPrefix: string,
-  opts: { maxCrops?: number } = {},
+  opts: { maxCrops?: number; checkSpacing?: boolean; checkHidden?: boolean } = {},
 ): Promise<PairResult> {
   const storage = getStorage();
   const [bd, ad] = await Promise.all([loadData(before), loadData(after)]);
+  const html = (p: PageCapture) => (p.domPath ? getStorage().readText(p.domPath).catch(() => null) : Promise.resolve(null));
+  const [htmlBefore, htmlAfter] = await Promise.all([html(before), html(after)]);
   const detected: Detected[] = [];
   if (bd && ad) {
     detected.push(
@@ -83,6 +85,10 @@ export async function comparePagePair(
         linkChecksBefore: new Map(checks.before.map((c) => [c.url, c])),
         linkChecksAfter: new Map(checks.after.map((c) => [c.url, c])),
         device: after.device,
+        ignoreSpacing: opts.checkSpacing === false,
+        includeHidden: opts.checkHidden !== false,
+        htmlBefore,
+        htmlAfter,
       }),
     );
   }
@@ -166,7 +172,7 @@ export async function comparePagePair(
 
 /** Compares a current run against a baseline run and stores the comparison, changes and summary. */
 /** onlyCaptured: compare only the pages present in the current run ("Compare selected pages"). */
-export async function compareRuns(params: { websiteId: number; baseline: CrawlRun; current: CrawlRun; ctx: JobContext; onlyCaptured?: boolean }): Promise<number> {
+export async function compareRuns(params: { websiteId: number; baseline: CrawlRun; current: CrawlRun; ctx: JobContext; onlyCaptured?: boolean; checkSpacing?: boolean; checkHidden?: boolean }): Promise<number> {
   const { websiteId, baseline, current, ctx } = params;
   const repo = getRepo();
   const website = await repo.getWebsite(websiteId);
@@ -195,7 +201,8 @@ export async function compareRuns(params: { websiteId: number; baseline: CrawlRu
     const k = (p: PageCapture) => `${p.urlKey}|${p.device}`;
     const bMap = new Map(bPages.map((p) => [k(p), p]));
     const cMap = new Map(cPages.map((p) => [k(p), p]));
-    const keys = (params.onlyCaptured ? [...cMap.keys()] : [...new Set([...bMap.keys(), ...cMap.keys()])]).sort();
+    // Devices not part of this check (e.g. "Desktop only") are left out entirely.
+    const keys = (params.onlyCaptured ? [...cMap.keys()] : [...new Set([...bMap.keys(), ...cMap.keys()])]).filter((key) => current.devices.includes(key.split("|").pop() as never)).sort();
     const summaries: PageSummary[] = [];
     const allChanges: Array<NewChange & { reviewStatus?: ReviewStatus; autoIgnored?: boolean }> = [];
     let autoIgnored = 0;
@@ -282,7 +289,7 @@ export async function compareRuns(params: { websiteId: number; baseline: CrawlRu
           // Both captured: full comparison.
           try {
             const outPrefix = `${storageKeys.comparison(comparison.id)}/${pageSlug(c.urlKey)}/${c.device}`;
-            const pair = await comparePagePair(b, c, settings, { before: bChecks, after: cChecks }, outPrefix);
+            const pair = await comparePagePair(b, c, settings, { before: bChecks, after: cChecks }, outPrefix, { checkSpacing: params.checkSpacing, checkHidden: params.checkHidden });
             pair.detected.forEach((d, i) => pageChanges.push({ ...d, evidence: pair.evidenceByIndex.get(i)! }));
             summary.visualDiffPercent = pair.visual?.diffPercent ?? null;
           } catch (e) {

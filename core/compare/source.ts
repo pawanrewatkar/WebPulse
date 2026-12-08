@@ -16,12 +16,18 @@ export interface SourceSnapshot {
   links: string[];
   images: string[];
   formFields: string[];
+  /** Texts of <label> elements (form field names as visitors see them). */
+  labels?: string[];
 }
 
 export interface SourceChange {
   kind: "title" | "description" | "headings" | "text" | "links" | "images" | "formFields";
   removed: string[];
   added: string[];
+  /** Where each item sits: the text line just before it on its page. */
+  near?: Record<string, string>;
+  /** Items that are form field labels. */
+  labels?: string[];
 }
 
 export interface QuickPageResult {
@@ -67,7 +73,9 @@ const uniqSorted = (a: Array<string | null>) => [...new Set(a.filter((x): x is s
 const NOISE = /^[\d\s:.,/\-–apmAPM]+$|\b\d{1,2}:\d{2}\b|\b(ago|just now)\b/;
 
 export function snapshotFromHtml(html: string, baseUrl: string, ignore: RegExp[] = []): SourceSnapshot {
-  const h = html.replace(/<!--[\s\S]*?-->/g, "").replace(/<(script|style|noscript|svg|template|iframe)\b[\s\S]*?<\/\1>/gi, " ");
+  const h = html.replace(/<!--[\s\S]*?-->/g, "").replace(/<(script|style|noscript|svg|template|iframe)\b[\s\S]*?<\/\1>/gi, " ")
+    // Hidden anti-spam "honeypot" fields (Gravity Forms etc.) get a random label on every page load: invisible to visitors.
+    .replace(/(<(div|li|p|span)\b[^>]*class=["'][^"']*(gform_validation_container|gfield--type-honeypot|honeypot)[^"']*["'][^>]*>[\s\S]*?)<label\b[^>]*>[\s\S]*?<\/label>/gi, "$1");
   const body = h.match(/<body\b[\s\S]*$/i)?.[0] ?? h;
   const text = body
     .replace(/<\/?(p|div|li|h[1-6]|br|tr|td|th|section|article|header|footer|nav|main|aside|button|label|option|figcaption|blockquote|dt|dd)\b[^>]*>/gi, "\n")
@@ -82,6 +90,7 @@ export function snapshotFromHtml(html: string, baseUrl: string, ignore: RegExp[]
     text: [...new Set(text)],
     links: uniqSorted(all(/<a\b[^>]*?\shref=["']([^"'#][^"']*)["']/gi, body).filter((u) => !/^(mailto|tel|javascript):/i.test(u)).map((u) => bareUrl(u, baseUrl))),
     images: uniqSorted(all(/<img\b[^>]*?\s(?:data-src|src)=["']([^"']+)["']/gi, body).filter((u) => !u.startsWith("data:")).map((u) => bareUrl(u, baseUrl))),
+    labels: [...new Set(all(/<label\b[^>]*>([\s\S]*?)<\/label>/gi, body).map(clean).filter(Boolean))],
     formFields: uniqSorted(all(/<(?:input|select|textarea)\b[^>]*?\sname=["']([^"']+)["']/gi, body)),
   };
 }
@@ -110,7 +119,23 @@ export function diffSnapshots(a: SourceSnapshot, b: SourceSnapshot): SourceChang
       B = new Set(b[kind].map(key));
     const removed = a[kind].filter((x) => !B.has(key(x))).slice(0, MAX_ITEMS);
     const added = b[kind].filter((x) => !A.has(key(x))).slice(0, MAX_ITEMS);
-    if (removed.length || added.length) out.push({ kind, removed, added });
+    if (!removed.length && !added.length) continue;
+    const c: SourceChange = { kind, removed, added };
+    if (kind === "text" || kind === "headings") {
+      const near: Record<string, string> = {};
+      const moved = new Set([...removed, ...added]);
+      const prev = (list: string[], x: string) => {
+        for (let i = list.indexOf(x) - 1; i >= 0; i--) if (!moved.has(list[i])) return list[i]; // nearest unchanged line above
+        return "";
+      };
+      for (const x of removed) near[x] = prev(a[kind], x);
+      for (const x of added) near[x] = prev(b[kind], x);
+      c.near = Object.fromEntries(Object.entries(near).filter(([, v]) => v));
+      const L = new Set([...(a.labels ?? []), ...(b.labels ?? [])]);
+      const lab = [...removed, ...added].filter((x) => L.has(x));
+      if (lab.length) c.labels = lab;
+    }
+    out.push(c);
   }
   return out;
 }

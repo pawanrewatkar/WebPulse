@@ -38,6 +38,8 @@ export default function PagePicker(props: {
   error?: string | null;
   onConfirm: (urls: string[]) => void;
   onClose: () => void;
+  /** Extra options shown above the buttons (e.g. "Also report spacing changes"). */
+  extra?: React.ReactNode;
 }) {
   useLockBodyScroll();
   const [sel, setSel] = useState<Set<string>>(new Set(props.allSelected ? props.urls : []));
@@ -89,6 +91,7 @@ export default function PagePicker(props: {
           )}
           {!shown.length && <p className="p-4 text-sm text-slate-500">No pages.</p>}
         </div>
+        {props.extra && <div className="border-t border-slate-100 px-5 pt-4">{props.extra}</div>}
         <div className="flex flex-wrap items-center justify-between gap-2 p-5">
           <span className="text-sm text-slate-600">{sel.size} of {props.urls.length} selected</span>
           {props.error && <span className="text-sm text-rose-700">{props.error}</span>}

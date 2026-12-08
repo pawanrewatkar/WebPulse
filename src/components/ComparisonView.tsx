@@ -8,6 +8,28 @@ import { fileUrl, PAGE_STATUS_LABEL, shortUrl } from "@/lib/format";
 import { friendlyTitle, highlightColor, SEVERITY_MEANING, whatToDo } from "@core/reports/plain";
 import HighlightShot, { type Box, type Mark } from "./Highlight";
 import { DEVICE_PROFILES } from "@core/devices";
+import { changedWordIndexes, findWordBoxes, wordCount } from "@/lib/wordBoxes";
+
+const WORD_COLOR = "#dc2626";
+
+/** Red boxes around the exact changed words inside a text block (found in the screenshot; none when not certain). */
+function useWordBoxes(src: string | null, box: Box | null | undefined, cssWidth: number, text: string | null, wanted: number[]) {
+  const [boxes, setBoxes] = useState<Box[]>([]);
+  const key = `${src}|${box?.join(",")}|${wanted.join(",")}`;
+  useEffect(() => {
+    let off = false;
+    setBoxes([]);
+    if (src && box && text && wanted.length)
+      findWordBoxes(src, box, cssWidth, wordCount(text), wanted)
+        .then((r) => !off && r && setBoxes(r))
+        .catch(() => {});
+    return () => {
+      off = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  return boxes;
+}
 import PaginatedTable, { PAGE_SIZE, Pager, usePage } from "./Paginated";
 
 const CATEGORIES = ["page", "visual", "content", "heading", "cta", "image", "link", "metadata", "section", "structure", "form", "responsive"];
@@ -75,7 +97,8 @@ export default function ComparisonView(props: {
     }
   };
 
-  const pages = props.pages.filter((p) => pageFilter === "all" || p.status !== "unchanged");
+  const pages = props.pages.filter((p) => (pageFilter === "all" || p.status !== "unchanged") && (!f.device || p.device === f.device));
+  const devicesInRun = [...new Set(props.pages.map((p) => p.device))];
   const sel = (key: keyof typeof f, options: string[], label: string) => (
     <select aria-label={label} className="input w-auto" value={f[key] as string} onChange={(e) => setF({ ...f, [key]: e.target.value })}>
       <option value="">{label}: all</option>
@@ -91,10 +114,18 @@ export default function ComparisonView(props: {
         subtitle="One row per page and device – open its changes, download its PDF or compare it side by side"
         color="violet"
         actions={
+          <span className="flex gap-2">
+          {devicesInRun.length > 1 && (
+            <select aria-label="Device" className="input w-auto py-1 text-xs" value={f.device} onChange={(e) => setF({ ...f, device: e.target.value, url: "" })} title="Show desktop or mobile results only (also filters the changes below)">
+              <option value="">Desktop + mobile</option>
+              {devicesInRun.map((d) => <option key={d} value={d}>{d === "desktop" ? "Desktop only" : d === "mobile" ? "Mobile only" : d}</option>)}
+            </select>
+          )}
           <select aria-label="Pages shown" className="input w-auto py-1 text-xs" value={pageFilter} onChange={(e) => setPageFilter(e.target.value as "all" | "changed")}>
             <option value="changed">Changed / problem pages</option>
             <option value="all">All pages</option>
           </select>
+          </span>
         }
       >
         <PaginatedTable
@@ -282,6 +313,11 @@ function ChangeVisual({ c, websiteId, baselineRunId }: { c: Change; websiteId: n
   const before = fileUrl(ev.baselineScreenshot);
   const now = fileUrl(ev.currentScreenshot);
   const color = highlightColor(c);
+  const cssW = DEVICE_PROFILES[c.device].viewport.width;
+  const textChange = c.changeType === "modified" && !!c.expected && !!c.actual && ["content", "heading", "cta", "link"].includes(c.category);
+  const idx = useMemo(() => (textChange ? changedWordIndexes(c.expected!, c.actual!) : { a: [], b: [] }), [textChange, c.expected, c.actual]);
+  const bWords = useWordBoxes(textChange ? before : null, ev.beforeBox, cssW, c.expected, idx.a);
+  const aWords = useWordBoxes(textChange ? now : null, ev.afterBox, cssW, c.actual, idx.b);
 
   if (isLoadFailure(c)) {
     return (
@@ -309,6 +345,9 @@ function ChangeVisual({ c, websiteId, baselineRunId }: { c: Change; websiteId: n
     aFocus = ev.afterBox ?? ev.beforeBox ?? null;
     if (ev.beforeBox) bMarks = [{ box: ev.beforeBox, color, label: c.changeType === "removed" ? "missing now" : undefined }];
     if (ev.afterBox) aMarks = [{ box: ev.afterBox, color, label: c.changeType === "added" ? "new" : undefined }];
+    // Exact changed words inside the block: own red boxes (the block keeps its outline).
+    if (bWords.length) bMarks = [{ box: ev.beforeBox!, color: "#f59e0b" }, ...bWords.map((box, i) => ({ box, color: WORD_COLOR, label: i === 0 ? "changed" : undefined }))];
+    if (aWords.length) aMarks = [{ box: ev.afterBox!, color: "#f59e0b" }, ...aWords.map((box, i) => ({ box, color: WORD_COLOR, label: i === 0 ? "changed" : undefined }))];
   } else if (ev.baselineCrop || ev.currentCrop) {
     // Older comparisons: pre-cut evidence images (no position information stored).
     return (
@@ -321,19 +360,31 @@ function ChangeVisual({ c, websiteId, baselineRunId }: { c: Change; websiteId: n
     return null; // nothing visual to point at (e.g. metadata) – the Was / Now text explains it
   }
   return (
+    <>
     <Pair
+      title="Exact issue (zoomed in)"
       left={
         // Something new (no position on the old page): the same coordinates there would show unrelated content.
         !before || (ev.afterBox && !ev.beforeBox && c.category !== "visual") ? <NoShot text="Not on the page before" /> : <HighlightShot src={before} marks={bMarks} mode="crop" cssWidth={DEVICE_PROFILES[c.device].viewport.width} focus={bFocus} alt="Before" />
       }
       right={now ? <HighlightShot src={now} marks={aMarks} mode="crop" cssWidth={DEVICE_PROFILES[c.device].viewport.width} focus={aFocus} alt="Now" /> : <NoShot text="No current picture" />}
     />
+    {(bMarks.length > 0 || aMarks.length > 0) && (before || now) && (
+      <Pair
+        title="Whole page – where the change is (scroll to see the rest)"
+        left={before ? <HighlightShot src={before} marks={bMarks} mode="full" cssWidth={cssW} alt="Whole page before" maxHeight={480} /> : <NoShot text="No baseline screenshot" />}
+        right={now ? <HighlightShot src={now} marks={aMarks} mode="full" cssWidth={cssW} alt="Whole page now" maxHeight={480} /> : <NoShot text="No current picture" />}
+      />
+    )}
+    </>
   );
 }
 
-function Pair({ left, right }: { left: React.ReactNode; right: React.ReactNode }) {
+function Pair({ left, right, title }: { left: React.ReactNode; right: React.ReactNode; title?: string }) {
   return (
-    <div className="mt-3 grid gap-3 md:grid-cols-2">
+    <div className="mt-3">
+    {title && <div className="mb-1 text-xs font-bold tracking-wide text-indigo-700 uppercase">{title}</div>}
+    <div className="grid gap-3 md:grid-cols-2">
       <div>
         <div className="mb-1 text-xs font-semibold text-slate-600">Before (saved baseline)</div>
         {left}
@@ -341,6 +392,91 @@ function Pair({ left, right }: { left: React.ReactNode; right: React.ReactNode }
       <div>
         <div className="mb-1 text-xs font-semibold text-slate-600">Now (latest check)</div>
         {right}
+      </div>
+    </div>
+    </div>
+  );
+}
+
+/** Word-level difference: which words were removed (baseline) and added (now). */
+function wordDiff(a: string, b: string) {
+  const A = a.split(/(\s+)/), B = b.split(/(\s+)/);
+  if (A.length * B.length > 400_000) return null; // very long texts: plain view
+  const L = Array.from({ length: A.length + 1 }, () => new Uint16Array(B.length + 1));
+  for (let i = A.length - 1; i >= 0; i--) for (let j = B.length - 1; j >= 0; j--) L[i][j] = A[i] === B[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const left: Array<[string, boolean]> = [], right: Array<[string, boolean]> = [];
+  let i = 0, j = 0;
+  while (i < A.length || j < B.length) {
+    if (i < A.length && j < B.length && A[i] === B[j]) { left.push([A[i], false]); right.push([B[j], false]); i++; j++; }
+    else if (j < B.length && (i >= A.length || L[i][j + 1] >= L[i + 1][j])) right.push([B[j++], true]);
+    else left.push([A[i++], true]);
+  }
+  // Consecutive changed words (and the spaces between them) form one piece.
+  const pieces = (t: Array<[string, boolean]>) => {
+    const out: string[] = [];
+    let cur: string | null = null;
+    for (const [w, ch] of t) {
+      if (ch) cur = (cur ?? "") + w;
+      else if (!w.trim() && cur !== null) cur += w;
+      else {
+        if (cur?.trim()) out.push(cur.trim());
+        cur = null;
+      }
+    }
+    if (cur?.trim()) out.push(cur.trim());
+    return out;
+  };
+  return { left, right, removed: pieces(left), added: pieces(right) };
+}
+
+function Marked({ parts, cls }: { parts: Array<[string, boolean]>; cls: string }) {
+  return <>{parts.map(([w, ch], k) => (ch && w.trim() ? <mark key={k} className={`rounded px-0.5 font-semibold ${cls}`}>{w}</mark> : <span key={k}>{w}</span>))}</>;
+}
+
+/** Spacing-only change: the exact spot with the added/removed space marked. */
+function SpacingSpot({ a, b }: { a: string; b: string }) {
+  let i = 0;
+  while (i < a.length && a[i] === b[i]) i++;
+  const added = b.length > a.length;
+  const t = added ? b : a;
+  let j = i;
+  while (j < t.length && /\s/.test(t[j])) j++;
+  return (
+    <div className="mb-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2">
+      <span className="text-xs font-bold tracking-wide text-amber-800 uppercase">Exact difference: </span>
+      a space was {added ? "added" : "removed"} here: <span className="font-mono">…{t.slice(Math.max(0, i - 40), i)}<mark className={`rounded px-1 font-bold ${added ? "bg-green-300 text-green-900" : "bg-red-300 text-red-900"}`}>␣</mark>{t.slice(j, j + 40)}…</span>
+      <div className="mt-1 text-xs text-slate-600">Only the spacing differs; the words are the same. On screen this can look identical when the line wraps at that point.</div>
+    </div>
+  );
+}
+
+function WasNow({ c }: { c: Change }) {
+  // Word-by-word highlighting only makes sense for text; visual/page changes show plain summaries.
+  if (c.category === "visual" || c.category === "page") {
+    return (
+      <div className="mt-3 grid gap-2 md:grid-cols-2">
+        <div className="rounded-lg bg-red-50 p-2"><div className="text-xs font-semibold text-red-800">Was (baseline)</div><div className="max-h-40 overflow-auto wrap-break-word whitespace-pre-wrap">{c.expected ?? "— (not there)"}</div></div>
+        <div className="rounded-lg bg-green-50 p-2"><div className="text-xs font-semibold text-green-800">Now (current)</div><div className="max-h-40 overflow-auto wrap-break-word whitespace-pre-wrap">{c.actual ?? "— (not there anymore)"}</div></div>
+      </div>
+    );
+  }
+  const spacing = !!(c.expected && c.actual && c.expected !== c.actual && c.expected.replace(/\s+/g, "") === c.actual.replace(/\s+/g, ""));
+  const d = c.expected && c.actual && !spacing ? wordDiff(c.expected, c.actual) : null;
+  const q = (s: string) => `“${s.length > 120 ? s.slice(0, 120) + "…" : s}”`;
+  return (
+    <div className="mt-3">
+      {spacing && <SpacingSpot a={c.expected!} b={c.actual!} />}
+      {d && (d.removed.length > 0 || d.added.length > 0) && (
+        <div className="mb-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2">
+          <span className="text-xs font-bold tracking-wide text-amber-800 uppercase">Exact difference: </span>
+          {d.removed.length > 0 && <span>removed <span className="rounded bg-red-200 px-1 text-red-900 line-through">{d.removed.slice(0, 5).map(q).join(", ")}</span> </span>}
+          {d.added.length > 0 && <span>added <span className="rounded bg-green-200 px-1 text-green-900">{d.added.slice(0, 5).map(q).join(", ")}</span></span>}
+          {d.removed.length + d.added.length > 10 && <span className="text-slate-500"> (and more – see the highlighted text below)</span>}
+        </div>
+      )}
+      <div className="grid gap-2 md:grid-cols-2">
+        <div className="rounded-lg bg-red-50 p-2"><div className="text-xs font-semibold text-red-800">Was (baseline)</div><div className="max-h-40 overflow-auto wrap-break-word whitespace-pre-wrap">{d ? <Marked parts={d.left} cls="bg-red-200 text-red-900 line-through" /> : (c.expected ?? "— (not there)")}</div></div>
+        <div className="rounded-lg bg-green-50 p-2"><div className="text-xs font-semibold text-green-800">Now (current)</div><div className="max-h-40 overflow-auto wrap-break-word whitespace-pre-wrap">{d ? <Marked parts={d.right} cls="bg-green-200 text-green-900" /> : (c.actual ?? "— (not there anymore)")}</div></div>
       </div>
     </div>
   );
@@ -399,10 +535,7 @@ function ChangeItem({ c, no, onReview, websiteId, baselineRunId }: { c: Change; 
       <ChangeVisual c={c} websiteId={websiteId} baselineRunId={baselineRunId} />
 
       {(c.expected || c.actual) && !isLoadFailure(c) && (
-        <div className="mt-3 grid gap-2 md:grid-cols-2">
-          <div className="rounded-lg bg-red-50 p-2"><div className="text-xs font-semibold text-red-800">Was (baseline)</div><div className="max-h-40 overflow-auto wrap-break-word whitespace-pre-wrap">{c.expected ?? "— (not there)"}</div></div>
-          <div className="rounded-lg bg-green-50 p-2"><div className="text-xs font-semibold text-green-800">Now (current)</div><div className="max-h-40 overflow-auto wrap-break-word whitespace-pre-wrap">{c.actual ?? "— (not there anymore)"}</div></div>
-        </div>
+        <WasNow c={c} />
       )}
 
       <div className="mt-3 rounded-lg bg-sky-50 px-3 py-2 text-sky-900"><strong>What to do:</strong> {whatToDo(c)}</div>

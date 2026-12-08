@@ -73,7 +73,8 @@ async function compareJob(ctx: JobContext) {
   const requiredUrls = [...new Set(baselinePages.map((p) => p.url))];
   const selected = (ctx.job.payload.urls as string[] | undefined)?.length ? (ctx.job.payload.urls as string[]) : null;
   // Compare the devices captured in the baseline (that are still configured, or all baseline devices if none overlap).
-  const devices = baseline.devices.filter((d) => website.settings.devices.includes(d));
+  const chosen = ctx.job.payload.devices as string[] | undefined; // "Desktop only" / "Mobile only"
+  const devices = chosen?.length ? baseline.devices.filter((d) => chosen.includes(d)) : baseline.devices.filter((d) => website.settings.devices.includes(d));
   const current = await repo.createRun({
     websiteId: website.id,
     kind: "comparison",
@@ -85,7 +86,7 @@ async function compareJob(ctx: JobContext) {
   ctx.log.info(`Comparing ${website.baseUrl} against baseline v${baseline.version} (${requiredUrls.length} baseline URL(s))`);
   const stats = await crawlIntoRun(website, current, ctx, selected ? { exactUrls: selected } : { requiredUrls });
   await ctx.progress(0.88, "Comparing against baseline");
-  const comparisonId = await compareRuns({ websiteId: website.id, baseline, current: (await repo.getRun(current.id))!, ctx, onlyCaptured: !!selected });
+  const comparisonId = await compareRuns({ websiteId: website.id, baseline, current: (await repo.getRun(current.id))!, ctx, onlyCaptured: !!selected, checkSpacing: ctx.job.payload.checkSpacing !== false, checkHidden: ctx.job.payload.checkHidden !== false });
   const cmp = await repo.getComparison(comparisonId);
   return {
     comparisonId,

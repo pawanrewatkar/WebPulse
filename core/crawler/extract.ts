@@ -183,9 +183,12 @@ export const EXTRACT_SCRIPT = String.raw`((opts) => {
   const images = [];
   document.querySelectorAll('img').forEach((img) => {
     if (isIgnored(img) || images.length >= MAX) return;
-    const src = img.currentSrc || img.src || img.getAttribute('data-src') || '';
+    // Lazy-loaded images keep a tiny data: placeholder in src until scrolled into view: use the real address.
+    const lazy = img.getAttribute('data-src') || img.getAttribute('data-lazy-src') || img.getAttribute('data-original') || '';
+    let src = img.currentSrc || img.src || '';
+    if ((!src || src.startsWith('data:')) && lazy) src = lazy;
     if (!src || src.startsWith('data:image/gif')) return;
-    if (img.naturalWidth === 1 && img.naturalHeight === 1) return; // tracking pixel
+    if (!lazy && img.naturalWidth === 1 && img.naturalHeight === 1) return; // tracking pixel
     const r = img.getBoundingClientRect();
     images.push({
       src: abs(src), alt: norm(img.getAttribute('alt')), width: Math.round(r.width), height: Math.round(r.height),

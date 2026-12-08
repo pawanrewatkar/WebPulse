@@ -6,7 +6,7 @@ import RegionPreview from "./RegionPreview";
 import { pixelScale } from "@core/devices";
 import JobProgress from "./JobProgress";
 import { Section, SeverityBadge, StatusBadge } from "./ui";
-import { groupByFolder } from "./PagePicker";
+import { groupByFolder, pathOf } from "./PagePicker";
 import { fileUrl, fmtDate, shortUrl } from "@/lib/format";
 
 interface WebsiteOpt {
@@ -197,6 +197,17 @@ export default function Explorer({
     return [...m.values()].filter((u) => !filter || u.urlKey.toLowerCase().includes(filter.toLowerCase()) || (u.title ?? "").toLowerCase().includes(filter.toLowerCase()));
   }, [pages, filter]);
   const devices = useMemo(() => [...new Set(pages.map((p) => p.device))], [pages]);
+  // Manual comparison: only pages/devices that also exist in the capture chosen under "Compare this page with".
+  const manualDevices = useMemo(() => (compareRunId && comparePages.length ? devices.filter((d) => comparePages.some((p) => p.device === d)) : devices), [devices, compareRunId, comparePages]);
+  const manualUrls = useMemo(
+    () => (compareRunId && comparePages.length ? urls.filter((u) => comparePages.some((p) => p.urlKey === u.urlKey && p.device === device)) : urls),
+    [urls, compareRunId, comparePages, device],
+  );
+  useEffect(() => {
+    if (!compareRunId || !comparePages.length) return;
+    if (!manualDevices.includes(device) && manualDevices.length) setDevice(manualDevices[0]);
+    else if (manualUrls.length && !manualUrls.some((u) => u.urlKey === urlKey)) setUrlKey(manualUrls[0].urlKey);
+  }, [compareRunId, comparePages, manualDevices, manualUrls, device, urlKey]);
 
   async function captureNow() {
     if (!websiteId || !urlKey) return;
@@ -366,6 +377,24 @@ export default function Explorer({
               <Section n={4} title="Manual comparison" subtitle="Compare this page with another capture side by side" color="amber">
 
               <div className="flex flex-wrap items-end gap-2">
+                <div className="min-w-64 flex-1">
+                  <label className="label" htmlFor="ex-manual-page">Page</label>
+                  <select id="ex-manual-page" className="input" value={urlKey ?? ""} onChange={(e) => setUrlKey(e.target.value)}>
+                    {[...manualUrls].sort((a, b) => pathOf(a.urlKey).localeCompare(pathOf(b.urlKey))).map((u) => (
+                      <option key={u.urlKey} value={u.urlKey}>{pathOf(u.urlKey)}{u.title ? ` – ${u.title.slice(0, 60)}` : ""}</option>
+                    ))}
+                  </select>
+                </div>
+                {manualDevices.length > 1 && (
+                  <div>
+                    <label className="label" htmlFor="ex-manual-device">Device</label>
+                    <select id="ex-manual-device" className="input w-auto" value={device} onChange={(e) => setDevice(e.target.value as Device)}>
+                      {manualDevices.map((d) => <option key={d} value={d}>{d === "desktop" ? "Desktop" : d === "mobile" ? "Mobile" : d}</option>)}
+                    </select>
+                  </div>
+                )}
+              </div>
+              <div className="mt-3 flex flex-wrap items-end gap-2">
                 <div className="min-w-64 flex-1">
                   <label className="label" htmlFor="ex-compare">Compare this page with</label>
                   <select id="ex-compare" className="input" value={compareRunId ?? ""} onChange={(e) => setCompareRunId(e.target.value ? Number(e.target.value) : null)}>

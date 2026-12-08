@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 
 export type Box = [number, number, number, number];
 export interface Mark {
@@ -34,6 +34,13 @@ export default function HighlightShot({
   cssWidth?: number;
 }) {
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
+  const firstTop = size && marks[0] ? (marks[0].box[1] * (cssWidth ? Math.max(1, size.w / cssWidth) : 1)) / size.h : null;
+  useEffect(() => {
+    // Whole-page view: start scrolled to the change instead of the page top.
+    const el = boxRef.current;
+    if (mode === "full" && el && firstTop !== null) el.scrollTop = Math.max(0, firstTop * el.scrollHeight - el.clientHeight / 3);
+  }, [mode, firstTop]);
 
   if (!size) {
     // Load once to learn the screenshot's real size; the visible rendering follows.
@@ -99,7 +106,7 @@ export default function HighlightShot({
   );
 
   return (
-    <div className="overflow-auto rounded-lg border border-slate-200 bg-slate-50" style={{ maxHeight: mode === "full" ? maxHeight : undefined }}>
+    <div ref={boxRef} className="overflow-auto rounded-lg border border-slate-200 bg-slate-50" style={{ maxHeight: mode === "full" ? maxHeight : undefined }}>
       {frame}
     </div>
   );

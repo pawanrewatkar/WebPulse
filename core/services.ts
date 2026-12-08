@@ -118,7 +118,8 @@ export async function startBaseline(websiteId: number, opts: { label?: string; s
 
 /** "Compare Website": queues a fresh crawl and a comparison against the selected (or active) baseline. */
 /** urls: compare only these pages ("Compare selected pages"); otherwise the whole website. */
-export async function startCompare(websiteId: number, baselineRunId?: number, urls?: unknown): Promise<Job> {
+/** checkSpacing false: changes that are only spacing (an extra/missing space) are not reported. */
+export async function startCompare(websiteId: number, baselineRunId?: number, urls?: unknown, checkSpacing?: boolean, devices?: unknown[], checkHidden?: boolean): Promise<Job> {
   const w = await requireWebsite(websiteId);
   const repo = getRepo();
   const baselineId = baselineRunId ?? w.activeBaselineId;
@@ -128,8 +129,10 @@ export async function startCompare(websiteId: number, baselineRunId?: number, ur
   if (run.status !== "completed" && run.status !== "partial") throw new ServiceError("Selected baseline did not finish successfully");
   const selected = urls === undefined ? [] : cleanPageUrls(w, urls);
   if (urls !== undefined && !selected.length) throw new ServiceError("Select at least one page to compare.");
+  const onlyDevices = devices?.filter((d): d is string => typeof d === "string" && run.devices.includes(d as never));
+  if (devices && !onlyDevices?.length) throw new ServiceError("Choose desktop, mobile or both (captured in this baseline).");
   await ensureNoActiveJob(websiteId);
-  return repo.enqueueJob("compare", websiteId, { baselineRunId: baselineId, ...(selected.length ? { urls: selected } : {}) });
+  return repo.enqueueJob("compare", websiteId, { baselineRunId: baselineId, ...(onlyDevices?.length ? { devices: onlyDevices } : {}), ...(selected.length ? { urls: selected } : {}), ...(checkSpacing === false ? { checkSpacing: false } : {}), ...(checkHidden === false ? { checkHidden: false } : {}) });
 }
 
 /** "Quick check (source code)": compares page source over HTTP against a baseline (no browser). */

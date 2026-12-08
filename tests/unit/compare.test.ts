@@ -1,7 +1,7 @@
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import { diffSequences, normalizeText, similarity, buildTextFilters } from "../../core/compare/text";
-import { detectChanges, type DetectContext } from "../../core/compare/detectors";
+import { detectChanges, detectForms, stableId, type DetectContext } from "../../core/compare/detectors";
 import { findRegions, visualDiff, cropImage } from "../../core/compare/visual";
 import { parseSettings } from "../../core/settings";
 import { parseSitemap, parseRobotsSitemaps } from "../../core/crawler/discovery";
@@ -181,5 +181,43 @@ describe("sitemap parsing", () => {
     expect(parseSitemap("<urlset><url><loc>https://x.com/a?x=1&amp;y=2</loc></url></urlset>").urls).toEqual(["https://x.com/a?x=1&y=2"]);
     expect(parseSitemap("<sitemapindex><sitemap><loc>https://x.com/s1.xml</loc></sitemap></sitemapindex>").sitemaps).toEqual(["https://x.com/s1.xml"]);
     expect(parseRobotsSitemaps("User-agent: *\nSitemap: https://x.com/sm.xml\n")).toEqual(["https://x.com/sm.xml"]);
+  });
+});
+
+describe("random widget ids", () => {
+  it("ignores numbers that change on every page load", () => {
+    expect(stableId("ctct-form-889285100")).toBe(stableId("ctct-form-45044440"));
+    expect(stableId("post-5012")).toBe("post-5012");
+    const form = (id: string) => ({ action: "", method: "post", selector: `#${id}`, fields: [{ name: "email", label: "Email", type: "email" }] }) as unknown as PageData["forms"][number];
+    const page = (id: string) => ({ forms: [form(id)] }) as unknown as PageData;
+    expect(detectForms(page("ctct-form-889285100"), page("ctct-form-45044440"))).toEqual([]);
+  });
+});
+
+describe("text change descriptions", () => {
+  it("reports spacing-only changes as low severity with the exact spot", async () => {
+    const { detectContent, describeTextChange } = await import("../../core/compare/detectors");
+    const page = (text: string) => ({ textBlocks: [{ tag: "p", text, selector: "p", box: null }] }) as unknown as PageData;
+    const out = detectContent(page("approach to healing.Alyssa's credentials"), page("approach to healing. Alyssa's credentials"), { textFilters: [] } as unknown as DetectContext);
+    expect(out).toHaveLength(1);
+    expect(out[0].severity).toBe("low");
+    expect(out[0].description).toBe("Spacing changed in a paragraph: a space was added after “healing.”");
+    expect(detectContent(page("approach to healing.Alyssa's credentials"), page("approach to healing. Alyssa's credentials"), { textFilters: [], ignoreSpacing: true } as unknown as DetectContext)).toEqual([]);
+    expect(describeTextChange("She worked as a medical assistant", "She worked as a medical nurse", "p").text).toBe("Text changed in a paragraph: “assistant” → “nurse”");
+  });
+});
+
+describe("visible-only mode", () => {
+  it("treats alt text, meta tags and address-only link changes as hidden", async () => {
+    const { isHiddenChange } = await import("../../core/compare/detectors");
+    const page = (links: Array<{ text: string; href: string }>) => ({ links }) as unknown as PageData;
+    const b = page([{ text: "Donate", href: "https://x.org/donate" }]);
+    const a = page([{ text: "Donate", href: "https://x.org/give" }]);
+    const d = (o: object) => ({ selector: null, expected: null, actual: null, severity: "low", ...o }) as never;
+    expect(isHiddenChange(d({ category: "image", changeType: "modified", description: "Image alt text changed" }), b, a)).toBe(true);
+    expect(isHiddenChange(d({ category: "metadata", changeType: "modified", description: "Meta description changed" }), b, a)).toBe(true);
+    expect(isHiddenChange(d({ category: "link", changeType: "removed", description: "Link removed", expected: "Donate → https://x.org/donate" }), b, a)).toBe(true);
+    expect(isHiddenChange(d({ category: "link", changeType: "removed", description: "Link removed", expected: "Events → https://x.org/events" }), b, a)).toBe(false);
+    expect(isHiddenChange(d({ category: "content", changeType: "modified", description: "Text changed in a paragraph" }), b, a)).toBe(false);
   });
 });
