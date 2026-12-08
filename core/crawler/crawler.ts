@@ -18,6 +18,18 @@ export interface CrawlOptions {
   /** Capture exactly these URLs; no discovery. */
   exactUrls?: string[];
   devices?: Device[];
+  /** Continue an interrupted run: pages already captured in it are kept and not captured again. */
+  resume?: boolean;
+}
+
+type Link = PageData["links"][number];
+/** Whether a link found on a page at `depth` is followed. "navigation" mode: header/footer links, then visible links (2 levels). */
+export function followLink(s: WebsiteSettings, depth: number, l: Link): boolean {
+  if (s.discoveryMode === "sitemap") return false;
+  if (s.discoveryMode !== "navigation") return depth < s.maxDepth;
+  if (depth === 0) return !!l.nav;
+  if (depth === 1) return !!l.nav || l.vis !== false;
+  return false;
 }
 
 interface QueueItem {
@@ -99,7 +111,7 @@ export async function crawlIntoRun(website: Website, run: CrawlRun, ctx: JobCont
       for (const u of s.includeUrls) enqueue(u, 0, true);
       for (const u of opts.requiredUrls ?? []) enqueue(u, 0, true);
       const requiredCount = queue.length;
-      if (s.useSitemap) {
+      if ((s.useSitemap || s.discoveryMode === "sitemap") && s.discoveryMode !== "navigation") {
         await ctx.progress(0.03, "Reading sitemap.xml");
         const firstCtx = contexts.get(devices[0])!;
         const sm = await discoverFromSitemaps(firstCtx.request, website.baseUrl, ctx.log).catch((e) => {
@@ -116,6 +128,31 @@ export async function crawlIntoRun(website: Website, run: CrawlRun, ctx: JobCont
     const captured = new Set<string>();
     const pageDataForLinks: PageData[] = [];
     let processed = 0;
+    if (opts.resume) {
+      // Keep page views already captured in this run (every device OK); re-queue their links for discovery.
+      const existing = await repo.listPages(run.id);
+      const byKey = new Map<string, typeof existing>();
+      for (const p of existing) byKey.set(p.urlKey, [...(byKey.get(p.urlKey) ?? []), p]);
+      for (const [key, ps] of byKey) {
+        if (!devices.every((d) => ps.some((p) => p.device === d && p.status !== "failed"))) continue;
+        captured.add(key);
+        queued.add(key);
+        processed++;
+        for (const p of ps) p.status === "captured" ? stats.captured!++ : stats.httpErrors!++;
+        const first = ps.find((p) => p.device === devices[0]);
+        if (first?.dataPath && s.followLinks) {
+          try {
+            const d = JSON.parse(await storage.readText(first.dataPath)) as PageData;
+            pageDataForLinks.push(d);
+            for (const l of d.links) if (followLink(s, key === baseKey ? 0 : 1, l)) enqueue(l.href, key === baseKey ? 1 : 2);
+          } catch {
+            /* data missing: links of this page are not re-discovered */
+          }
+        }
+      }
+      for (let i = queue.length - 1; i >= 0; i--) if (captured.has(queue[i].key)) queue.splice(i, 1);
+      ctx.log.info(`Resuming: ${processed} page(s) already captured are kept`);
+    }
     while (queue.length && processed < limit) {
       await ctx.checkCancelled();
       // Required URLs first, then breadth-first.
@@ -161,6 +198,7 @@ export async function crawlIntoRun(website: Website, run: CrawlRun, ctx: JobCont
         if (res.screenshot) await storage.write((screenshotPath = `${prefix}/screenshot.png`), res.screenshot);
         if (res.thumbnail) await storage.write((thumbPath = `${prefix}/thumb.jpg`), res.thumbnail);
         if (res.html) await storage.write((domPath = `${prefix}/dom.html`), res.html);
+        if (res.source) await storage.write(`${prefix}/source.html`, res.source);
         if (res.data) await storage.write((dataPath = `${prefix}/data.json`), JSON.stringify(res.data));
         await repo.savePage({
           runId: run.id,
@@ -199,8 +237,8 @@ export async function crawlIntoRun(website: Website, run: CrawlRun, ctx: JobCont
               /* ignore */
             }
           }
-          if (!opts.exactUrls?.length && s.followLinks && item.depth < s.maxDepth && res.status === "captured") {
-            for (const l of res.data.links) enqueue(l.href, item.depth + 1);
+          if (!opts.exactUrls?.length && s.followLinks && res.status === "captured") {
+            for (const l of res.data.links) if (followLink(s, item.depth, l)) enqueue(l.href, item.depth + 1);
           }
         }
       }
@@ -290,4 +328,72 @@ async function checkLinks(context: BrowserContext, pages: PageData[], website: W
   }
   if (urls.size + imgUrls.size > budget) ctx.log.info(`Link check limit reached (${s.maxLinkChecks} of ${urls.size} links checked)`);
   return results;
+}
+
+/** Light-weight link script for page discovery (no screenshots). Plain JS string: runs in the browser. */
+const DISCOVER_LINKS_SCRIPT = String.raw`Array.from(document.querySelectorAll('a[href]')).map((a) => ({ href: a.href, text: '', rel: '', target: '', selector: '',
+  nav: !!a.closest('header, nav, footer, [role=banner], [role=navigation], [role=contentinfo]'),
+  vis: a.getClientRects().length > 0 && getComputedStyle(a).visibility !== 'hidden' })).filter((l) => /^https?:/.test(l.href))`;
+
+/**
+ * "Find pages first": lists the pages a baseline would capture (same rules, sitemap and page limit),
+ * loading pages only to read their links (no screenshots, nothing stored).
+ */
+export async function discoverUrls(website: Website, ctx: JobContext): Promise<string[]> {
+  const s: WebsiteSettings = website.settings;
+  const baseKey = normalizeUrl(website.baseUrl);
+  const pageKey = (u: string) => canonicalPageKey(u, website.baseUrl);
+  const skipped = (url: string) => isBuilderTemplateUrl(url) || (s.skipPaginatedListings && isPaginatedListingUrl(url));
+  const accept = (url: string) =>
+    isCrawlableUrl(url) && isInternalUrl(url, website.baseUrl, s.allowedDomains) && !matchesAnyPattern(url, s.excludePatterns) && !skipped(url) &&
+    !(s.auth && normalizeUrl(url) === normalizeUrl(s.auth.loginUrl));
+  const found: string[] = [];
+  const seen = new Set<string>();
+  const queue: Array<{ key: string; depth: number }> = [];
+  const add = (u: string, depth: number, required = false) => {
+    let key: string;
+    try {
+      key = pageKey(u);
+    } catch {
+      return;
+    }
+    if (seen.has(key) || (!required && !accept(key))) return;
+    seen.add(key);
+    queue.push({ key, depth });
+  };
+  const browser = await launchBrowser();
+  try {
+    const context = await createDeviceContext(browser, s.devices[0] ?? "desktop", 1);
+    if (s.auth) {
+      const creds = await getRepo().getWebsiteCredentials(website.id);
+      if (!creds) throw new LoginError("Website is login-protected but no credentials are stored");
+      await performLogin(context, s.auth, creds, s.pageTimeoutMs, ctx.log);
+    }
+    add(baseKey, 0, true);
+    for (const u of s.includeUrls) add(u, 0, true);
+    if ((s.useSitemap || s.discoveryMode === "sitemap") && s.discoveryMode !== "navigation") {
+      await ctx.progress(0.05, "Reading sitemap.xml");
+      for (const u of await discoverFromSitemaps(context.request, website.baseUrl, ctx.log).catch(() => [] as string[])) add(u, 1);
+    }
+    const page = await context.newPage();
+    while (queue.length && found.length < s.maxPages) {
+      await ctx.checkCancelled();
+      const item = queue.shift()!;
+      found.push(item.key);
+      await ctx.progress(0.05 + 0.9 * (found.length / Math.max(found.length + queue.length, 1)), `Finding pages: ${found.length} found`);
+      if (!s.followLinks) continue;
+      try {
+        await page.goto(item.key, { waitUntil: "load", timeout: s.pageTimeoutMs });
+        await page.waitForTimeout(500);
+        const links = (await page.evaluate(DISCOVER_LINKS_SCRIPT)) as Link[];
+        for (const l of links) if (followLink(s, item.depth, l)) add(l.href, item.depth + 1);
+      } catch (e) {
+        ctx.log.warn(`Could not read links of ${item.key}: ${errorMessage(e)}`);
+      }
+    }
+    await context.close();
+  } finally {
+    await browser.close().catch(() => {});
+  }
+  return found;
 }

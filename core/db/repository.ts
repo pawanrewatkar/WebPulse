@@ -55,6 +55,11 @@ export interface Repository {
     runId: number,
   ): Promise<{ runIds: number[]; comparisonIds: number[]; pageIds: number[]; unusedFiles: string[]; sharedRunIds: number[]; newActiveRunId?: number | null }>;
 
+  /** Deletes one comparison, its changes and its comparison crawl when nothing else uses it. Returns folders/run ids to clean up. */
+  deleteComparison(id: number): Promise<{ removedRunIds: number[] }>;
+  /** Deletes a finished job and its log lines (comparisons and baselines it produced are kept). */
+  deleteJob(id: number): Promise<void>;
+
   // Crawl runs (baselines, comparison crawls, ad-hoc captures)
   createRun(input: { websiteId: number; kind: RunKind; label?: string | null; devices: Device[]; jobId?: number | null; settingsSnapshot: WebsiteSettings; parentRunId?: number | null; note?: string | null }): Promise<CrawlRun>;
   updateRun(id: number, patch: { status?: RunStatus; stats?: RunStats; error?: string | null; startedAt?: string; finishedAt?: string; label?: string | null; note?: string | null; updateInfo?: BaselineUpdateInfo | null }): Promise<void>;

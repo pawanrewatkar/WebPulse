@@ -5,6 +5,36 @@ import { useState } from "react";
 import JobProgress from "./JobProgress";
 import { Section } from "./ui";
 import BaselineUpdateDialog, { type UpdateSuggestions } from "./BaselineUpdateDialog";
+import PagePicker from "./PagePicker";
+import QuickCheckReport from "./QuickCheckReport";
+import type { QuickCheckResult } from "@core/compare/source";
+import { useLockBodyScroll } from "@/lib/useLockBodyScroll";
+
+/** Polls a job until it ends; returns the job (completed, failed or cancelled). */
+async function waitForJob(id: number, onMessage: (m: string) => void) {
+  for (;;) {
+    await new Promise((r) => setTimeout(r, 2000));
+    const j = await fetch(`/api/jobs/${id}`, { cache: "no-store" }).then((r) => r.json()).then((d) => d.job ?? d).catch(() => null);
+    if (!j) continue;
+    if (j.status === "completed" || j.status === "failed" || j.status === "cancelled") return j;
+    if (j.message) onMessage(j.message);
+  }
+}
+
+function QuickCheckDialog({ result, websiteId, onClose }: { result: QuickCheckResult; websiteId: number; onClose: () => void }) {
+  useLockBodyScroll();
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" onClick={onClose}>
+      <div role="dialog" aria-modal="true" className="flex max-h-[90vh] w-full max-w-3xl flex-col rounded-2xl bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between border-b border-slate-100 p-5">
+          <h2 className="text-lg font-semibold text-slate-900">Quick check (source code)</h2>
+          <button className="btn" onClick={onClose}>Close</button>
+        </div>
+        <div className="overflow-auto p-5"><QuickCheckReport result={result} websiteId={websiteId} /></div>
+      </div>
+    </div>
+  );
+}
 
 interface BaselineOpt {
   id: number;
@@ -32,6 +62,43 @@ export default function WebsiteActions(props: {
   const [baselineId, setBaselineId] = useState<number | "">(props.activeBaselineId ?? props.baselines[0]?.id ?? "");
   const [busy, setBusy] = useState(false);
   const [updating, setUpdating] = useState(false);
+  // Page picker: compare selected pages, or make a baseline from the pages found by "Find pages first".
+  const [picker, setPicker] = useState<{ mode: "compare" | "baseline"; urls: string[] } | null>(null);
+  const [finding, setFinding] = useState<string | null>(null);
+
+  async function findPages() {
+    setError(null);
+    const res = await fetch(`/api/websites/${props.websiteId}/discover`, { method: "POST" });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) return setError(data.error ?? `Request failed (${res.status})`);
+    setFinding("Finding pages…");
+    const j = await waitForJob(data.job.id, setFinding);
+    setFinding(null);
+    if (j.status !== "completed") return setError(j.error ?? "Finding pages failed");
+    setPicker({ mode: "baseline", urls: (j.result?.urls as string[]) ?? [] });
+  }
+
+  const [quick, setQuick] = useState<string | null>(null);
+  const [quickResult, setQuickResult] = useState<QuickCheckResult | null>(null);
+  async function quickCheck() {
+    setError(null);
+    const res = await fetch(`/api/websites/${props.websiteId}/quick-compare`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ baselineRunId: baselineId }) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) return setError(data.error ?? `Request failed (${res.status})`);
+    setQuick("Quick check…");
+    const j = await waitForJob(data.job.id, (m) => setQuick(m.replace(/: http.*/, "")));
+    setQuick(null);
+    router.refresh();
+    if (j.status !== "completed") return setError(j.error ?? "Quick check failed");
+    setQuickResult(j.result as QuickCheckResult);
+  }
+
+  async function pickCompare() {
+    setError(null);
+    const d = await fetch(`/api/runs/${baselineId}/pages`, { cache: "no-store" }).then((r) => r.json()).catch(() => null);
+    if (!d?.pages) return setError("Could not load the baseline pages");
+    setPicker({ mode: "compare", urls: [...new Set((d.pages as Array<{ url: string }>).map((p) => p.url))].sort() });
+  }
 
   async function post(url: string, body: unknown) {
     setError(null);
@@ -75,6 +142,9 @@ export default function WebsiteActions(props: {
                 Update selected pages
               </button>
             )}
+            <button className="btn" disabled={busy || !!jobId || !!finding} onClick={findPages} title="List the pages first, then choose which ones become the baseline">
+              {finding ?? "Find pages first"}
+            </button>
           </div>
           {updating && props.activeBaselineId && (
             <BaselineUpdateDialog
@@ -93,8 +163,11 @@ export default function WebsiteActions(props: {
           )}
         </div>
         <div className="space-y-2">
-          <h3 className="font-semibold">B. Compare Website</h3>
-          <p className="min-h-10 text-sm text-gray-600">Recrawl the website now and compare it against a saved baseline.</p>
+          <h3 className="font-semibold">B. Compare website</h3>
+          <p className="min-h-10 text-sm text-gray-600">
+            <strong>Full comparison</strong>: screenshots and content of every page (accurate, slower). <strong>Quick check</strong>: page source only, in minutes
+            (no visual changes).
+          </p>
           <select className="input" value={baselineId} onChange={(e) => setBaselineId(Number(e.target.value))} disabled={!props.baselines.length}>
             {!props.baselines.length && <option value="">No baselines yet</option>}
             {props.baselines.map((b) => (
@@ -104,8 +177,40 @@ export default function WebsiteActions(props: {
             ))}
           </select>
           <button className="btn-primary" disabled={busy || !!jobId || !baselineId} onClick={() => post(`/api/websites/${props.websiteId}/compare`, { baselineRunId: baselineId })}>
-            Compare Website
+            Full comparison
           </button>
+          <button className="btn ml-2" disabled={busy || !!jobId || !baselineId || !!quick} onClick={quickCheck} title="Compare page source over HTTP – fast, no screenshots">
+            {quick ?? "Quick check (source code)"}
+          </button>
+          {quickResult && <QuickCheckDialog result={quickResult} websiteId={props.websiteId} onClose={() => setQuickResult(null)} />}
+          <button className="btn ml-2" disabled={busy || !!jobId || !baselineId} onClick={pickCompare} title="Choose the pages to compare instead of the whole website">
+            Compare selected pages
+          </button>
+          {picker && (
+            <PagePicker
+              title={picker.mode === "compare" ? "Compare selected pages" : `Choose pages for baseline v${props.nextVersion}`}
+              description={
+                picker.mode === "compare"
+                  ? "Only the pages you pick are crawled now and compared with the selected baseline. Other pages are not checked."
+                  : `${picker.urls.length} page(s) found with the current settings. All are selected; untick pages you do not want in the baseline.`
+              }
+              urls={picker.urls}
+              allSelected={picker.mode === "baseline"}
+              busy={busy}
+              error={error}
+              confirmLabel={(n) => (picker.mode === "compare" ? `Compare ${n} page(s)` : `Create baseline from ${n} page(s)`)}
+              onClose={() => setPicker(null)}
+              onConfirm={async (urls) => {
+                await post(
+                  picker.mode === "compare" ? `/api/websites/${props.websiteId}/compare` : `/api/websites/${props.websiteId}/baseline`,
+                  picker.mode === "compare"
+                    ? { baselineRunId: baselineId, urls }
+                    : { urls, label: label || undefined, setActive: true, confirmNewVersion: props.hasActiveBaseline },
+                );
+                setPicker(null);
+              }}
+            />
+          )}
         </div>
       </div>
 
@@ -148,6 +253,28 @@ export function RestoreBaselineButton({ websiteId, runId, version }: { websiteId
         }}
       >
         Restore as active
+      </button>
+      {err && <span className="ml-2 text-xs text-red-700">{err}</span>}
+    </>
+  );
+}
+
+/** Continue an interrupted baseline: already captured pages are kept, only the remaining pages are captured. */
+export function ResumeBaselineButton({ websiteId, runId }: { websiteId: number; runId: number }) {
+  const router = useRouter();
+  const [err, setErr] = useState<string | null>(null);
+  return (
+    <>
+      <button
+        className="btn border-emerald-300 py-0.5 text-xs text-emerald-700 hover:bg-emerald-50"
+        title="Capture only the pages that were not captured yet"
+        onClick={async () => {
+          const r = await fetch(`/api/websites/${websiteId}/baseline`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ resumeRunId: runId }) });
+          if (!r.ok) setErr((await r.json()).error);
+          router.refresh();
+        }}
+      >
+        Resume capture
       </button>
       {err && <span className="ml-2 text-xs text-red-700">{err}</span>}
     </>

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { getRepo } from "@core/db";
 import { Empty, PageHeader, Section, StatusBadge } from "@/components/ui";
 import PaginatedTable from "@/components/Paginated";
+import DeleteRowButton from "@/components/DeleteRowButton";
 import { fmtDate } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
@@ -18,7 +19,7 @@ export default async function ComparisonsPage() {
       <PaginatedTable
         bare
         label="comparisons"
-        headers={["Compared on", "Website", "Baseline", "Status", "Changes", "Critical / High", "Pages changed", "Crawl failures"]}
+        headers={["Compared on", "Website", "Baseline", "Status", "Changes", "Critical / High", "Pages changed", "Crawl failures", ""]}
         rows={comparisons.map((c) => {
           const s = c.summary;
           return {
@@ -33,6 +34,7 @@ export default async function ComparisonsPage() {
                 <td>{s ? `${s.bySeverity.critical ?? 0} / ${s.bySeverity.high ?? 0}` : "—"}</td>
                 <td>{s ? `${s.pagesChanged} / ${s.pages.length}` : "—"}</td>
                 <td>{s?.pagesFailed ? <span className="text-red-700">{s.pagesFailed}</span> : 0}</td>
+                <td><DeleteRowButton url={`/api/comparisons/${c.id}`} disabled={c.status === "running"} disabledTitle="Still running" confirmText={`Delete this comparison (${fmtDate(c.createdAt)}) and its results permanently? Baselines are not affected.`} /></td>
               </>
             ),
           };

@@ -26,8 +26,6 @@ export default function WebsiteForm({ mode }: { mode: Mode }) {
   // What to crawl
   const [scope, setScope] = useState<"whole" | "limit">(!s || s.maxPages >= WHOLE_SITE_PAGES ? "whole" : "limit");
   const [maxPages, setMaxPages] = useState(String(s && s.maxPages < WHOLE_SITE_PAGES ? s.maxPages : 25));
-  const [useSitemap, setUseSitemap] = useState(s?.useSitemap ?? true);
-  const [followLinks, setFollowLinks] = useState(s?.followLinks ?? true);
   const [checkLinks, setCheckLinks] = useState(s?.checkLinks ?? true);
   const [includeUrls, setIncludeUrls] = useState((s?.includeUrls ?? []).join("\n"));
   const [excludePatterns, setExcludePatterns] = useState((s?.excludePatterns ?? []).join("\n"));
@@ -48,6 +46,10 @@ export default function WebsiteForm({ mode }: { mode: Mode }) {
   const [ignoreSliders, setIgnoreSliders] = useState(s?.ignoreSliders ?? false);
   const [ignoreRelatedContent, setIgnoreRelatedContent] = useState(s?.ignoreRelatedContent ?? true);
   const [skipPaginatedListings, setSkipPaginatedListings] = useState(s?.skipPaginatedListings ?? true);
+  // Existing websites map to the matching option (older ones only had the sitemap / follow-links tick boxes).
+  const [discoveryMode, setDiscoveryMode] = useState<"all" | "navigation" | "sitemap">(
+    s?.discoveryMode === "navigation" ? "navigation" : s && s.useSitemap && !s.followLinks ? "sitemap" : "all",
+  );
   const [highResScreenshots, setHighResScreenshots] = useState(s?.highResScreenshots ?? true);
 
   // Access
@@ -86,8 +88,8 @@ export default function WebsiteForm({ mode }: { mode: Mode }) {
         pageTimeoutMs: Math.round(n(speed.timeout) * 1000),
         retries: Math.round(n(speed.retries)),
         waitAfterLoadMs: Math.round(n(speed.settle) * 1000),
-        useSitemap,
-        followLinks,
+        useSitemap: discoveryMode !== "navigation",
+        followLinks: discoveryMode !== "sitemap",
         checkLinks,
         includeUrls: lines(includeUrls),
         excludePatterns: lines(excludePatterns),
@@ -97,6 +99,7 @@ export default function WebsiteForm({ mode }: { mode: Mode }) {
         ignoreSliders,
         ignoreRelatedContent,
         skipPaginatedListings,
+        discoveryMode,
         highResScreenshots,
       },
       auth: access === "login" ? auth : null,
@@ -229,6 +232,7 @@ export default function WebsiteForm({ mode }: { mode: Mode }) {
       <Section n={3} title="Pages to check" subtitle="Which pages of the website are captured" color="sky">
 
         <div className="space-y-2 text-sm">
+          <span className="font-semibold text-slate-800">How many pages</span>
           <label className="flex items-start gap-2">
             <input type="radio" name="scope" className="mt-1" checked={scope === "whole"} onChange={() => setScope("whole")} />
             <span>
@@ -243,9 +247,23 @@ export default function WebsiteForm({ mode }: { mode: Mode }) {
             pages
           </label>
         </div>
+        <div className="space-y-2 border-t border-gray-100 pt-4 text-sm">
+          <span className="font-semibold text-slate-800">Where to find pages</span>
+          {(
+            [
+              ["navigation", "Menu pages only", "Header & footer links, then the visible links on those pages (2 levels) – what visitors can reach. Duplicates are skipped."],
+              ["all", "All pages", "sitemap.xml and every internal link – can include old pages that are no longer in the menus."],
+              ["sitemap", "Sitemap only", "Only the pages listed in sitemap.xml – fastest."],
+            ] as const
+          ).map(([v, t, d]) => (
+            <label key={v} className="flex items-start gap-2">
+              <input type="radio" name="discoveryMode" className="mt-1" checked={discoveryMode === v} onChange={() => setDiscoveryMode(v)} />
+              <span><strong>{t}</strong><span className="block text-xs text-gray-500">{d}</span></span>
+            </label>
+          ))}
+        </div>
         <div className="flex flex-wrap gap-x-8 gap-y-3 border-t border-gray-100 pt-4">
-          {check("Use sitemap.xml", useSitemap, setUseSitemap, "Finds pages listed in the sitemap")}
-          {check("Follow links", followLinks, setFollowLinks, "Finds pages linked from other pages")}
+          <span className="w-full text-sm font-semibold text-slate-800">Options</span>
           {check("Report broken links", checkLinks, setCheckLinks, "Checks links on each page for errors")}
           {check("Skip extra listing pages", skipPaginatedListings, setSkipPaginatedListings, "Page 2, 3 … of blogs, categories and shops")}
         </div>

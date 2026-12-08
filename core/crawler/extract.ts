@@ -200,7 +200,7 @@ export const EXTRACT_SCRIPT = String.raw`((opts) => {
     if (isIgnored(a) || links.length >= MAX) return;
     const raw = a.getAttribute('href') || '';
     if (!raw || raw.startsWith('#') || /^javascript:/i.test(raw)) return;
-    links.push({ href: abs(raw), text: norm(a.innerText || a.getAttribute('aria-label') || a.getAttribute('title')).slice(0, 200), rel: a.getAttribute('rel') || '', target: a.getAttribute('target') || '', selector: cssPath(a), box: box(a) });
+    links.push({ href: abs(raw), text: norm(a.innerText || a.getAttribute('aria-label') || a.getAttribute('title')).slice(0, 200), rel: a.getAttribute('rel') || '', target: a.getAttribute('target') || '', selector: cssPath(a), box: box(a), nav: !!a.closest('header, nav, footer, [role=banner], [role=navigation], [role=contentinfo]'), vis: a.getClientRects().length > 0 && getComputedStyle(a).visibility !== 'hidden' });
   });
 
   // ---- sections (landmarks and major blocks)

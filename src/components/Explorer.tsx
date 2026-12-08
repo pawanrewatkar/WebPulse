@@ -6,6 +6,7 @@ import RegionPreview from "./RegionPreview";
 import { pixelScale } from "@core/devices";
 import JobProgress from "./JobProgress";
 import { Section, SeverityBadge, StatusBadge } from "./ui";
+import { groupByFolder } from "./PagePicker";
 import { fileUrl, fmtDate, shortUrl } from "@/lib/format";
 
 interface WebsiteOpt {
@@ -298,7 +299,8 @@ export default function Explorer({
             <input className="input" placeholder={`Filter ${urls.length} page(s)…`} value={filter} onChange={(e) => setFilter(e.target.value)} />
           </div>
           <ul className="flex-1 overflow-auto text-sm" aria-label="Captured pages">
-            {urls.map((u) => (
+            {groupByFolder(urls, (u) => u.urlKey).map((g) => {
+              const item = (u: (typeof urls)[number]) => (
               <li key={u.urlKey}>
                 <button type="button" onClick={() => setUrlKey(u.urlKey)}
                   className={`block w-full border-b border-gray-50 px-3 py-2 text-left hover:bg-gray-50 ${u.urlKey === urlKey ? "bg-blue-50" : ""}`}>
@@ -309,7 +311,17 @@ export default function Explorer({
                   </div>
                 </button>
               </li>
-            ))}
+              );
+              if (g.folder === null) return g.items.map(item);
+              return (
+                <li key={"f-" + g.folder}>
+                  <details open={!!filter || g.items.some((u) => u.urlKey === urlKey)}>
+                    <summary className="cursor-pointer border-b border-gray-100 bg-slate-50 px-3 py-2 font-medium text-slate-700">📁 {g.folder} <span className="text-xs font-normal text-slate-500">({g.items.length})</span></summary>
+                    <ul className="pl-3">{g.items.map(item)}</ul>
+                  </details>
+                </li>
+              );
+            })}
           </ul>
         </div>
 

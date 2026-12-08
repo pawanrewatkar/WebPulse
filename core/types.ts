@@ -7,7 +7,7 @@ export type RunKind = "baseline" | "comparison" | "capture";
 export type RunStatus = "queued" | "running" | "completed" | "partial" | "failed" | "cancelled";
 export type PageStatus = "captured" | "http_error" | "failed";
 
-export type JobType = "baseline" | "compare" | "capture" | "recompare" | "baseline_update";
+export type JobType = "baseline" | "compare" | "capture" | "recompare" | "baseline_update" | "discover" | "quick_compare";
 export type JobStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
 
 export type ChangeCategory =
@@ -277,7 +277,7 @@ export interface PageData {
     selector: string;
     box?: Box;
   }>;
-  links: Array<{ href: string; text: string; rel: string; target: string; selector: string; box?: Box }>;
+  links: Array<{ href: string; text: string; rel: string; target: string; selector: string; box?: Box; /** in header/nav/footer */ nav?: boolean; /** rendered (user can see it) */ vis?: boolean }>;
   sections: Array<{
     tag: string;
     id: string;

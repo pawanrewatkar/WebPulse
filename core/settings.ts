@@ -25,6 +25,8 @@ export const websiteSettingsSchema = z.object({
   includeUrls: z.array(z.string()).default([]),
   /** URL patterns ("*" wildcard or /regex/) never crawled or compared. */
   excludePatterns: z.array(z.string()).default([]),
+  /** all = sitemap + every internal link; navigation = header/footer links, then visible links on those pages (2 levels); sitemap = sitemap.xml only. */
+  discoveryMode: z.enum(["all", "navigation", "sitemap"]).default("all"),
   /** Additional domains treated as internal (e.g. a separate shop subdomain). External domains are never crawled otherwise. */
   allowedDomains: z.array(z.string()).default([]),
   /** CSS selectors hidden before screenshots and skipped during extraction (dynamic widgets, ads, chat bubbles...). */

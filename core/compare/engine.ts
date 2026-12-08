@@ -165,7 +165,8 @@ export async function comparePagePair(
 }
 
 /** Compares a current run against a baseline run and stores the comparison, changes and summary. */
-export async function compareRuns(params: { websiteId: number; baseline: CrawlRun; current: CrawlRun; ctx: JobContext }): Promise<number> {
+/** onlyCaptured: compare only the pages present in the current run ("Compare selected pages"). */
+export async function compareRuns(params: { websiteId: number; baseline: CrawlRun; current: CrawlRun; ctx: JobContext; onlyCaptured?: boolean }): Promise<number> {
   const { websiteId, baseline, current, ctx } = params;
   const repo = getRepo();
   const website = await repo.getWebsite(websiteId);
@@ -194,7 +195,7 @@ export async function compareRuns(params: { websiteId: number; baseline: CrawlRu
     const k = (p: PageCapture) => `${p.urlKey}|${p.device}`;
     const bMap = new Map(bPages.map((p) => [k(p), p]));
     const cMap = new Map(cPages.map((p) => [k(p), p]));
-    const keys = [...new Set([...bMap.keys(), ...cMap.keys()])].sort();
+    const keys = (params.onlyCaptured ? [...cMap.keys()] : [...new Set([...bMap.keys(), ...cMap.keys()])]).sort();
     const summaries: PageSummary[] = [];
     const allChanges: Array<NewChange & { reviewStatus?: ReviewStatus; autoIgnored?: boolean }> = [];
     let autoIgnored = 0;

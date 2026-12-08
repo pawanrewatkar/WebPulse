@@ -13,3 +13,9 @@ export const GET = handler(async (req: Request, ctx: Ctx<{ id: string }>) => {
   if (!job) throw new ServiceError("Job not found", 404);
   return NextResponse.json({ job, logs: await repo.listJobLogs(id, after) });
 });
+
+export const DELETE = handler(async (_req: Request, ctx: Ctx<{ id: string }>) => {
+  const { deleteJob } = await import("@core/services");
+  await deleteJob(parseId((await ctx.params).id));
+  return NextResponse.json({ ok: true });
+});

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getRepo } from "@core/db";
 import { Empty, PageHeader, Section, StatusBadge } from "@/components/ui";
-import WebsiteActions, { RestoreBaselineButton } from "@/components/WebsiteActions";
+import WebsiteActions, { RestoreBaselineButton, ResumeBaselineButton } from "@/components/WebsiteActions";
 import WorkerStatus from "@/components/WorkerStatus";
 import IgnoreRules from "@/components/IgnoreRules";
 import DeleteWebsiteButton from "@/components/DeleteWebsiteButton";
@@ -63,7 +63,7 @@ export default async function WebsitePage({ params }: { params: Promise<{ id: st
         <span>Access: <strong>{s.auth ? `Login (${website.credentialsUsername ?? "no credentials"})` : "Public"}</strong></span>
         <span>Devices: <strong>{s.devices.join(", ")}</strong></span>
         <span>Pages: <strong>{s.maxPages >= 1000 ? "Whole website" : `up to ${s.maxPages} (link depth ${s.maxDepth})`}</strong></span>
-        <span>Discovery: <strong>{[s.useSitemap && "sitemap", s.followLinks && "links"].filter(Boolean).join(" + ") || "manual only"}</strong></span>
+        <span>Pages from: <strong>{s.discoveryMode === "navigation" ? "menus (2 levels)" : s.discoveryMode === "sitemap" || !s.followLinks ? "sitemap only" : "sitemap + all links"}</strong></span>
         {s.includeUrls.length > 0 && <span>Manual URLs: <strong>{s.includeUrls.length}</strong></span>}
         {s.excludePatterns.length > 0 && <span>Exclusions: <strong>{s.excludePatterns.length}</strong></span>}
       </div>
@@ -134,7 +134,8 @@ export default async function WebsitePage({ params }: { params: Promise<{ id: st
                       {b.id !== website.activeBaselineId && <RestoreBaselineButton websiteId={id} runId={b.id} version={b.version} />}
                     </>
                   )}
-                  {b.status !== "queued" && b.status !== "running" && (
+                  {b.status !== "completed" && b.status !== "queued" && !activeJob && <ResumeBaselineButton websiteId={id} runId={b.id} />}
+                  {b.status !== "queued" && (b.status !== "running" || !activeJob) && (
                     <DeleteBaselineButton
                       websiteId={id}
                       runId={b.id}

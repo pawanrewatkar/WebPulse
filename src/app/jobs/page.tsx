@@ -3,6 +3,7 @@ import { getRepo } from "@core/db";
 import { Empty, PageHeader, Section, StatusBadge } from "@/components/ui";
 import PaginatedTable from "@/components/Paginated";
 import WorkerStatus from "@/components/WorkerStatus";
+import DeleteRowButton from "@/components/DeleteRowButton";
 import { fmtDate } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
@@ -18,7 +19,7 @@ export default async function JobsPage() {
       <PaginatedTable
         bare
         label="jobs"
-        headers={["Type", "Website", "Status", "Progress", "Message", "Created", "Finished"]}
+        headers={["Type", "Website", "Status", "Progress", "Message", "Created", "Finished", ""]}
         rows={jobs.map((j) => ({
           key: j.id,
           cells: (
@@ -30,6 +31,7 @@ export default async function JobsPage() {
               <td className="max-w-md truncate"><Link href={`/jobs/${j.id}`} className="text-blue-700 hover:underline" title="Open job details and log">{j.error ?? j.message ?? "View details"}</Link></td>
               <td className="whitespace-nowrap text-gray-500">{fmtDate(j.createdAt)}</td>
               <td className="whitespace-nowrap text-gray-500">{fmtDate(j.finishedAt)}</td>
+              <td><DeleteRowButton url={`/api/jobs/${j.id}`} disabled={j.status === "queued" || j.status === "running"} disabledTitle="Cancel it or wait for it to finish first" confirmText="Delete this job and its log? Baselines and comparisons it created are kept." /></td>
             </>
           ),
         }))}

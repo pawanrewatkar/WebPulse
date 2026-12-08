@@ -1,6 +1,7 @@
 import { getRepo } from "../db";
-import { crawlIntoRun } from "../crawler/crawler";
+import { crawlIntoRun, discoverUrls } from "../crawler/crawler";
 import { compareRuns } from "../compare/engine";
+import { quickCompare } from "../compare/source";
 import type { JobContext } from "./context";
 import type { Device } from "../types";
 import { buildUpdatedBaseline, describeUpdate } from "../baseline/update";
@@ -16,16 +17,26 @@ async function loadWebsite(id: number | null) {
 async function baselineJob(ctx: JobContext) {
   const repo = getRepo();
   const website = await loadWebsite(ctx.job.websiteId);
-  const run = await repo.createRun({
-    websiteId: website.id,
-    kind: "baseline",
-    label: (ctx.job.payload.label as string) ?? null,
-    devices: website.settings.devices,
-    jobId: ctx.job.id,
-    settingsSnapshot: website.settings,
-  });
-  ctx.log.info(`Creating baseline v${run.version} for ${website.baseUrl}`);
-  const stats = await crawlIntoRun(website, run, ctx);
+  const resumeId = Number(ctx.job.payload.resumeRunId) || null;
+  const urls = (ctx.job.payload.urls as string[] | undefined)?.length ? (ctx.job.payload.urls as string[]) : undefined;
+  let run;
+  if (resumeId) {
+    // Continue an interrupted baseline: already captured pages are kept, the rest is captured now.
+    run = await repo.getRun(resumeId);
+    if (!run || run.websiteId !== website.id || run.kind !== "baseline") throw new Error("Baseline to resume not found");
+    ctx.log.info(`Resuming baseline v${run.version} for ${website.baseUrl}`);
+  } else {
+    run = await repo.createRun({
+      websiteId: website.id,
+      kind: "baseline",
+      label: (ctx.job.payload.label as string) ?? null,
+      devices: website.settings.devices,
+      jobId: ctx.job.id,
+      settingsSnapshot: website.settings,
+    });
+    ctx.log.info(`Creating baseline v${run.version} for ${website.baseUrl}${urls ? ` (${urls.length} selected page(s))` : ""}`);
+  }
+  const stats = await crawlIntoRun(website, run, ctx, { resume: !!resumeId, exactUrls: urls });
   const finished = await repo.getRun(run.id);
   const usable = finished?.status === "completed" || finished?.status === "partial";
   if (usable && ctx.job.payload.setActive !== false) {
@@ -60,6 +71,7 @@ async function compareJob(ctx: JobContext) {
   if (!baseline || baseline.websiteId !== website.id || baseline.kind !== "baseline") throw new Error("Baseline not found");
   const baselinePages = await repo.listPages(baseline.id);
   const requiredUrls = [...new Set(baselinePages.map((p) => p.url))];
+  const selected = (ctx.job.payload.urls as string[] | undefined)?.length ? (ctx.job.payload.urls as string[]) : null;
   // Compare the devices captured in the baseline (that are still configured, or all baseline devices if none overlap).
   const devices = baseline.devices.filter((d) => website.settings.devices.includes(d));
   const current = await repo.createRun({
@@ -71,9 +83,9 @@ async function compareJob(ctx: JobContext) {
     settingsSnapshot: website.settings,
   });
   ctx.log.info(`Comparing ${website.baseUrl} against baseline v${baseline.version} (${requiredUrls.length} baseline URL(s))`);
-  const stats = await crawlIntoRun(website, current, ctx, { requiredUrls });
+  const stats = await crawlIntoRun(website, current, ctx, selected ? { exactUrls: selected } : { requiredUrls });
   await ctx.progress(0.88, "Comparing against baseline");
-  const comparisonId = await compareRuns({ websiteId: website.id, baseline, current: (await repo.getRun(current.id))!, ctx });
+  const comparisonId = await compareRuns({ websiteId: website.id, baseline, current: (await repo.getRun(current.id))!, ctx, onlyCaptured: !!selected });
   const cmp = await repo.getComparison(comparisonId);
   return {
     comparisonId,
@@ -114,8 +126,32 @@ async function baselineUpdateJob(ctx: JobContext) {
   return { runId: run.id, version: run.version, message: `Baseline v${run.version} saved from v${base.version}: ${describeUpdate(info)}` };
 }
 
+/** "Find pages first": list the pages a baseline would capture, without capturing them. */
+async function discoverJob(ctx: JobContext) {
+  const website = await loadWebsite(ctx.job.websiteId);
+  const urls = await discoverUrls(website, ctx);
+  return { urls, message: `Found ${urls.length} page(s)` };
+}
+
+/** "Quick check (source code)": HTTP-only comparison of page source against the baseline. */
+async function quickCompareJob(ctx: JobContext) {
+  const repo = getRepo();
+  const website = await loadWebsite(ctx.job.websiteId);
+  const baseline = await repo.getRun(Number(ctx.job.payload.baselineRunId));
+  if (!baseline || baseline.websiteId !== website.id || baseline.kind !== "baseline") throw new Error("Baseline not found");
+  const r = await quickCompare(website, baseline, ctx);
+  const message = r.checked
+    ? `Quick check vs v${r.baselineVersion}: ${r.changed} of ${r.checked} page(s) changed${r.failed ? `, ${r.failed} could not be loaded` : ""}`
+    : "Quick check not possible: this baseline has no saved source code (update the baseline once)";
+  return { ...r, message };
+}
+
 export async function runJob(ctx: JobContext): Promise<Record<string, unknown>> {
   switch (ctx.job.type) {
+    case "quick_compare":
+      return quickCompareJob(ctx);
+    case "discover":
+      return discoverJob(ctx);
     case "baseline":
       return baselineJob(ctx);
     case "capture":

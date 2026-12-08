@@ -95,7 +95,7 @@ async function requireWebsite(id: number) {
 }
 
 /** "Save Website": queues a crawl that creates a new, versioned baseline. Existing baselines are never modified. */
-export async function startBaseline(websiteId: number, opts: { label?: string; setActive?: boolean; confirmNewVersion?: boolean } = {}): Promise<Job> {
+export async function startBaseline(websiteId: number, opts: { label?: string; setActive?: boolean; confirmNewVersion?: boolean; urls?: unknown } = {}): Promise<Job> {
   const w = await requireWebsite(websiteId);
   const repo = getRepo();
   const baselines = await repo.listRuns(websiteId, "baseline");
@@ -105,15 +105,20 @@ export async function startBaseline(websiteId: number, opts: { label?: string; s
       409,
     );
   }
+  // Optional: only the pages the user picked after "Find pages first".
+  const urls = opts.urls === undefined ? [] : cleanPageUrls(w, opts.urls);
+  if (opts.urls !== undefined && !urls.length) throw new ServiceError("Select at least one page.");
   await ensureNoActiveJob(websiteId);
   return repo.enqueueJob("baseline", websiteId, {
     label: opts.label?.slice(0, 120) || `Baseline v${(baselines[0]?.version ?? 0) + 1}`,
     setActive: opts.setActive !== false,
+    ...(urls.length ? { urls } : {}),
   });
 }
 
 /** "Compare Website": queues a fresh crawl and a comparison against the selected (or active) baseline. */
-export async function startCompare(websiteId: number, baselineRunId?: number): Promise<Job> {
+/** urls: compare only these pages ("Compare selected pages"); otherwise the whole website. */
+export async function startCompare(websiteId: number, baselineRunId?: number, urls?: unknown): Promise<Job> {
   const w = await requireWebsite(websiteId);
   const repo = getRepo();
   const baselineId = baselineRunId ?? w.activeBaselineId;
@@ -121,8 +126,38 @@ export async function startCompare(websiteId: number, baselineRunId?: number): P
   const run = await repo.getRun(baselineId);
   if (!run || run.websiteId !== websiteId || run.kind !== "baseline") throw new ServiceError("Invalid baseline");
   if (run.status !== "completed" && run.status !== "partial") throw new ServiceError("Selected baseline did not finish successfully");
+  const selected = urls === undefined ? [] : cleanPageUrls(w, urls);
+  if (urls !== undefined && !selected.length) throw new ServiceError("Select at least one page to compare.");
   await ensureNoActiveJob(websiteId);
-  return repo.enqueueJob("compare", websiteId, { baselineRunId: baselineId });
+  return repo.enqueueJob("compare", websiteId, { baselineRunId: baselineId, ...(selected.length ? { urls: selected } : {}) });
+}
+
+/** "Quick check (source code)": compares page source over HTTP against a baseline (no browser). */
+export async function startQuickCompare(websiteId: number, baselineRunId?: number): Promise<Job> {
+  const w = await requireWebsite(websiteId);
+  if (w.settings.auth) throw new ServiceError("Quick check is not available for login-protected websites. Use the full comparison.");
+  const baselineId = baselineRunId ?? w.activeBaselineId;
+  const run = baselineId ? await getRepo().getRun(baselineId) : null;
+  if (!run || run.websiteId !== websiteId || run.kind !== "baseline") throw new ServiceError("No baseline selected. Use “Capture baseline” first.");
+  await ensureNoActiveJob(websiteId);
+  return getRepo().enqueueJob("quick_compare", websiteId, { baselineRunId: run.id });
+}
+
+/** Continue an interrupted baseline (stopped, failed or worker shut down): captured pages are not captured again. */
+export async function startResumeBaseline(websiteId: number, runId: number): Promise<Job> {
+  await requireWebsite(websiteId);
+  const run = await getRepo().getRun(runId);
+  if (!run || run.websiteId !== websiteId || run.kind !== "baseline") throw new ServiceError("Baseline version not found", 404);
+  if (run.status === "completed") throw new ServiceError("This baseline is already complete.");
+  await ensureNoActiveJob(websiteId);
+  return getRepo().enqueueJob("baseline", websiteId, { resumeRunId: runId, setActive: true });
+}
+
+/** "Find pages first": queue a discovery job; its result lists the pages found. */
+export async function startDiscover(websiteId: number): Promise<Job> {
+  await requireWebsite(websiteId);
+  await ensureNoActiveJob(websiteId);
+  return getRepo().enqueueJob("discover", websiteId, {});
 }
 
 /** Re-runs the comparison engine on two existing runs (no crawl). */
@@ -314,6 +349,33 @@ export async function deleteBaselineVersion(
   const wasActive = res.newActiveRunId !== undefined;
   const newActiveVersion = res.newActiveRunId ? ((await getRepo().getRun(res.newActiveRunId))?.version ?? null) : null;
   return { version: run.version, deletedComparisons: res.comparisonIds.length, wasActive, newActiveVersion };
+}
+
+export async function deleteComparison(id: number): Promise<void> {
+  const cmp = await getRepo().getComparison(id);
+  if (!cmp) throw new ServiceError("Comparison not found", 404);
+  if (cmp.status === "running") throw new ServiceError("This comparison is still running. Wait for it to finish before deleting it.", 409);
+  let res: { removedRunIds: number[] };
+  try {
+    res = await getRepo().deleteComparison(id);
+  } catch (e) {
+    throw new ServiceError((e as Error).message);
+  }
+  const storage = getStorage();
+  await Promise.allSettled([
+    storage.remove(storageKeys.comparison(id)),
+    storage.remove(storageKeys.report(id, "xlsx")),
+    storage.remove(storageKeys.report(id, "pdf")),
+    ...res.removedRunIds.map((r) => storage.remove(`runs/${r}`)),
+  ]);
+}
+
+export async function deleteJob(id: number): Promise<void> {
+  try {
+    await getRepo().deleteJob(id);
+  } catch (e) {
+    throw new ServiceError((e as Error).message, (e as Error).message.includes("not found") ? 404 : 409);
+  }
 }
 
 /** Shape sent to the browser: never includes credentials. */

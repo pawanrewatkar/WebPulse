@@ -442,6 +442,41 @@ export class SqliteRepository implements Repository {
     })();
   }
 
+  async deleteComparison(id: number) {
+    return this.db.transaction(() => {
+      const c = this.db.prepare("SELECT current_run_id FROM comparisons WHERE id = ?").get(id) as Row | undefined;
+      if (!c) throw new Error("Comparison not found");
+      this.db.prepare("DELETE FROM changes WHERE comparison_id = ?").run(id);
+      this.db.prepare("DELETE FROM comparisons WHERE id = ?").run(id);
+      const runId = c.current_run_id as number;
+      const removedRunIds: number[] = [];
+      const run = this.db.prepare("SELECT kind FROM crawl_runs WHERE id = ?").get(runId) as Row | undefined;
+      const like = `runs/${runId}/%`;
+      const usedElsewhere =
+        this.db.prepare("SELECT 1 FROM comparisons WHERE current_run_id = ? OR baseline_run_id = ?").get(runId, runId) ||
+        this.db.prepare("SELECT 1 FROM crawl_runs WHERE parent_run_id = ?").get(runId) ||
+        this.db.prepare("SELECT 1 FROM pages WHERE run_id <> ? AND (screenshot_path LIKE ? OR thumb_path LIKE ? OR dom_path LIKE ? OR data_path LIKE ?)").get(runId, like, like, like, like);
+      if (run?.kind === "comparison" && !usedElsewhere) {
+        this.db.prepare("DELETE FROM link_checks WHERE run_id = ?").run(runId);
+        this.db.prepare("DELETE FROM pages WHERE run_id = ?").run(runId);
+        this.db.prepare("DELETE FROM crawl_runs WHERE id = ?").run(runId);
+        removedRunIds.push(runId);
+      }
+      return { removedRunIds };
+    })();
+  }
+
+  async deleteJob(id: number) {
+    this.db.transaction(() => {
+      const j = this.db.prepare("SELECT status FROM jobs WHERE id = ?").get(id) as Row | undefined;
+      if (!j) throw new Error("Job not found");
+      if (j.status === "queued" || j.status === "running") throw new Error("Cancel the job or wait for it to finish before deleting it");
+      this.db.prepare("DELETE FROM job_logs WHERE job_id = ?").run(id);
+      this.db.prepare("UPDATE workers SET current_job_id = NULL WHERE current_job_id = ?").run(id);
+      this.db.prepare("DELETE FROM jobs WHERE id = ?").run(id);
+    })();
+  }
+
   // ---------------- Runs ----------------
   async createRun(input: { websiteId: number; kind: CrawlRun["kind"]; label?: string | null; devices: string[]; jobId?: number | null; settingsSnapshot: any; parentRunId?: number | null; note?: string | null }) {
     const id = this.db.transaction(() => {

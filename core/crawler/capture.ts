@@ -32,6 +32,8 @@ export interface CaptureResult {
   screenshotWidth: number | null;
   screenshotHeight: number | null;
   html: string | null;
+  /** Raw HTML as sent by the server (before scripts run), for the source-code quick check. */
+  source: string | null;
   contentHash: string | null;
   loadMs: number | null;
   attempts: number;
@@ -84,6 +86,7 @@ export async function capturePage(
         timeout: opts.timeoutMs,
       });
       const httpStatus = response?.status() ?? 200;
+      const source = response ? await response.text().catch(() => null) : null;
       if (httpStatus >= 500 && attempt < maxAttempts) {
         lastError = `HTTP ${httpStatus}`;
         await page.close().catch(() => {});
@@ -188,6 +191,7 @@ export async function capturePage(
         screenshotWidth: meta.width ?? vp.width,
         screenshotHeight: meta.height ?? shotHeight,
         html,
+        source,
         contentHash: contentHashOf(data),
         loadMs,
         attempts: attempt,
@@ -371,6 +375,7 @@ function emptyResult(
     screenshotWidth: null,
     screenshotHeight: null,
     html: null,
+    source: null,
     contentHash: null,
     loadMs: null,
     attempts,
