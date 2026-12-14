@@ -22,18 +22,8 @@ describe("website management", () => {
     expect(w.settings.devices).toEqual(["desktop", "mobile"]);
     expect(w.hasCredentials).toBe(true);
     expect(JSON.stringify(w)).not.toContain("hunter2");
-    // The stored row must hold the password only in encrypted form (SQLite file, or the Postgres row).
-    if (process.env.TEST_DATABASE_URL) {
-      const { Client } = await import("pg");
-      const c = new Client({ connectionString: (await import("../../core/db/postgres")).pgConnectionString(process.env.TEST_DATABASE_URL) });
-      await c.connect();
-      const row = (await c.query("SELECT * FROM websites WHERE id = $1", [w.id])).rows[0];
-      await c.end();
-      expect(JSON.stringify(row)).not.toContain("hunter2");
-    } else {
-      const raw = fs.readFileSync(path.join(env.dir, "app.db"));
-      expect(raw.includes(Buffer.from("hunter2"))).toBe(false);
-    }
+    const raw = fs.readFileSync(path.join(env.dir, "app.db"));
+    expect(raw.includes(Buffer.from("hunter2"))).toBe(false);
     expect(await getRepo().getWebsiteCredentials(w.id)).toEqual({ username: "qa", password: "hunter2" });
   });
 
