@@ -60,8 +60,7 @@ describe("page selection features", () => {
     const pages = await repo.listPages(runId);
     expect(pages.length).toBeGreaterThan(3);
     const keep = pages.slice(0, 2);
-    const db = (repo as unknown as { db: { prepare: (s: string) => { run: (...a: unknown[]) => void } } }).db;
-    for (const p of pages.slice(2)) db.prepare("DELETE FROM pages WHERE id = ?").run(p.id);
+    for (const p of pages.slice(2)) await repo.deletePage(p.id);
     await repo.updateRun(runId, { status: "running" });
 
     await run(await startResumeBaseline(websiteId, runId));

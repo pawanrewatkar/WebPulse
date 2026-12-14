@@ -15,6 +15,9 @@ export function useTempDataDir(prefix = "wcm-test-") {
   process.env.ALLOWED_PRIVATE_HOSTS = "localhost,127.0.0.1";
   process.env.ALLOW_PRIVATE_NETWORKS = "false";
   process.env.LOG_LEVEL = "warn";
+  // Never use the real database from .env.local in tests: SQLite in the temp dir, or TEST_DATABASE_URL (a throw-away Postgres branch).
+  process.env.DATABASE_URL = process.env.TEST_DATABASE_URL ?? "";
+  if (process.env.TEST_DATABASE_URL) process.env.WCM_RESET_TEST_DB = "1"; // each test file starts empty
   closeRepo();
   resetConfigForTests();
   resetKeyCacheForTests();

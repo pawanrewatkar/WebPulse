@@ -25,6 +25,8 @@ function loadEnvFiles() {
 export interface AppConfig {
   dataDir: string;
   dbPath: string;
+  /** PostgreSQL (e.g. Neon) connection string. When set, it is used instead of the local SQLite file. */
+  databaseUrl: string | null;
   storageDir: string;
   allowedPrivateHosts: string[];
   allowPrivateNetworks: boolean;
@@ -42,6 +44,7 @@ export function getConfig(): AppConfig {
   cached = {
     dataDir,
     dbPath: path.join(dataDir, "app.db"),
+    databaseUrl: process.env.DATABASE_URL?.trim() || null,
     storageDir: path.join(dataDir, "storage"),
     allowedPrivateHosts: (process.env.ALLOWED_PRIVATE_HOSTS || "")
       .split(",")

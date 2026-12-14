@@ -9,7 +9,12 @@ import { Section } from "./ui";
 /** Lists "always ignore" rules created from the review screen; each can be removed. */
 export default function IgnoreRules({ websiteId }: { websiteId: number }) {
   const [rules, setRules] = useState<IgnoreRule[] | null>(null);
-  const load = () => fetch(`/api/websites/${websiteId}/ignore-rules`, { cache: "no-store" }).then((r) => r.json()).then((d) => setRules(d.rules));
+  // A failed request (e.g. while the server restarts) just leaves the list hidden instead of crashing the page.
+  const load = () =>
+    fetch(`/api/websites/${websiteId}/ignore-rules`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => d?.rules && setRules(d.rules))
+      .catch(() => {});
   useEffect(() => {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
