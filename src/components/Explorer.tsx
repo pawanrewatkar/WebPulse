@@ -6,7 +6,7 @@ import RegionPreview from "./RegionPreview";
 import { pixelScale } from "@core/devices";
 import JobProgress from "./JobProgress";
 import { Section, SeverityBadge, StatusBadge } from "./ui";
-import { groupByFolder, pathOf } from "./PagePicker";
+import { groupByFolder, pathOf, urlMatches } from "./PagePicker";
 import { fileUrl, fmtDate, shortUrl } from "@/lib/format";
 
 interface WebsiteOpt {
@@ -194,7 +194,7 @@ export default function Explorer({
       e.title ??= p.title;
       m.set(p.urlKey, e);
     }
-    return [...m.values()].filter((u) => !filter || u.urlKey.toLowerCase().includes(filter.toLowerCase()) || (u.title ?? "").toLowerCase().includes(filter.toLowerCase()));
+    return [...m.values()].filter((u) => !filter || urlMatches(u.urlKey, filter) || (u.title ?? "").toLowerCase().includes(filter.toLowerCase()));
   }, [pages, filter]);
   const devices = useMemo(() => [...new Set(pages.map((p) => p.device))], [pages]);
   // Manual comparison: only pages/devices that also exist in the capture chosen under "Compare this page with".

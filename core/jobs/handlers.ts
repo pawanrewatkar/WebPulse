@@ -92,7 +92,8 @@ async function compareJob(ctx: JobContext) {
     comparisonId,
     runId: current.id,
     ...stats,
-    message: `Comparison finished: ${cmp?.summary?.totalChanges ?? 0} change(s) on ${cmp?.summary?.pagesChanged ?? 0} page view(s)${cmp?.summary?.pagesFailed ? `, ${cmp.summary.pagesFailed} crawl failure(s)` : ""}`,
+    totalChanges: cmp?.summary?.totalChanges ?? 0,
+    message: `Comparison finished: ${cmp?.summary?.totalChanges ? `${cmp.summary.totalChanges} change(s) on ${cmp.summary.pagesChanged} of ${cmp.summary.pages?.length ?? 0} page view(s)` : `no changes on ${cmp?.summary?.pages?.length ?? 0} page view(s) checked`}${cmp?.summary?.pagesFailed ? `, ${cmp.summary.pagesFailed} crawl failure(s)` : ""}`,
   };
 }
 

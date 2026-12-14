@@ -8,6 +8,7 @@ import BaselineUpdateDialog, { type UpdateSuggestions } from "./BaselineUpdateDi
 import PagePicker from "./PagePicker";
 import QuickCheckReport from "./QuickCheckReport";
 import type { QuickCheckResult } from "@core/compare/source";
+import ImportBaseline from "./ImportBaseline";
 import { useLockBodyScroll } from "@/lib/useLockBodyScroll";
 
 /** Polls a job until it ends; returns the job (completed, failed or cancelled). */
@@ -198,6 +199,7 @@ export default function WebsiteActions(props: {
             <button className="btn" disabled={busy || !!jobId || !!finding} onClick={findPages} title="List the pages first, then choose which ones become the baseline">
               {finding ?? "Find pages first"}
             </button>
+            <ImportBaseline websiteId={props.websiteId} hasActiveBaseline={props.hasActiveBaseline} />
           </div>
           {updating && props.activeBaselineId && (
             <BaselineUpdateDialog

@@ -24,6 +24,11 @@ async function main() {
   if (stale.length) log.warn(`Marked ${stale.length} stale running job(s) as failed`, { ids: stale });
 
   const beat = setInterval(() => void repo.workerBeat(workerId, process.pid, currentJobId).catch(() => {}), 5000);
+  // Scheduled comparisons: check every minute (and once at start, to catch runs missed while the computer was off).
+  const { enqueueDueSchedules } = await import("../core/schedule");
+  const tick = () => void enqueueDueSchedules(log).catch((e) => log.warn(`Scheduler: ${errorMessage(e)}`));
+  tick();
+  const scheduler = setInterval(tick, 60_000);
   await repo.workerBeat(workerId, process.pid, null);
 
   while (!stopping) {
@@ -45,6 +50,7 @@ async function main() {
     currentJobId = null;
   }
   clearInterval(beat);
+  clearInterval(scheduler);
   await repo.workerStopped(workerId);
   closeRepo();
   log.info("Worker stopped");

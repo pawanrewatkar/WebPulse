@@ -385,3 +385,21 @@ export async function deleteJob(id: number): Promise<void> {
 export function publicWebsite(w: Website) {
   return w;
 }
+
+/** "Import baseline from ZIP/folder": screenshots downloaded from this tool become a baseline version again. */
+export async function importBaselineFiles(
+  websiteId: number,
+  files: import("./baseline/import").FileMap,
+  opts: { mode: "new" | "update"; label?: string | null; setActive?: boolean },
+): Promise<{ runId: number; version: number | null; pages: number }> {
+  const w = await requireWebsite(websiteId);
+  await ensureNoActiveJob(websiteId);
+  const { importBaseline } = await import("./baseline/import");
+  const ctx = createCliContext({ id: 0, type: "baseline_update", websiteId, payload: {}, status: "running", progress: 0, message: null, error: null, result: null, cancelRequested: false, createdAt: new Date().toISOString(), startedAt: null, finishedAt: null, heartbeatAt: null });
+  try {
+    const { run, pages } = await importBaseline(w, files, opts, ctx);
+    return { runId: run.id, version: run.version, pages };
+  } catch (e) {
+    throw new ServiceError((e as Error).message);
+  }
+}

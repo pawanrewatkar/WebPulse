@@ -155,7 +155,7 @@ export const EXTRACT_SCRIPT = String.raw`((opts) => {
       const hasInnerBlock = Array.from(el.querySelectorAll('p,li,blockquote,dd,dt,td,th,pre')).length > 0;
       if (!hasInnerBlock && !insideCovered(el) && ok(el)) {
         const text = norm(el.innerText);
-        if (text) { textBlocks.push({ tag: el.tagName.toLowerCase(), text: text.slice(0, 2000), selector: cssPath(el), box: box(el) }); covered.add(el); }
+        if (text) { textBlocks.push({ tag: el.tagName.toLowerCase(), text: text.slice(0, 2000), selector: cssPath(el), box: box(el), color: getComputedStyle(el).color }); covered.add(el); }
       }
     } else if (!insideCovered(el)) {
       let own = '';
@@ -222,6 +222,17 @@ export const EXTRACT_SCRIPT = String.raw`((opts) => {
     });
   });
 
+  // ---- background colours of visible blocks (sections and large coloured boxes)
+  const colorBlocks = [];
+  document.querySelectorAll('header, nav, main, footer, aside, section, article, form, div').forEach((el) => {
+    if (colorBlocks.length >= 300 || !ok(el)) return;
+    const r = el.getBoundingClientRect();
+    if (r.height < 40 || r.width < 120) return;
+    const bg = getComputedStyle(el).backgroundColor;
+    if (!bg || bg === 'transparent' || bg === 'rgba(0, 0, 0, 0)') return;
+    colorBlocks.push({ selector: cssPath(el), bg, box: box(el) });
+  });
+
   // ---- forms
   const forms = [];
   document.querySelectorAll('form').forEach((f) => {
@@ -282,7 +293,7 @@ export const EXTRACT_SCRIPT = String.raw`((opts) => {
       viewport: metaContent('meta[name="viewport"]'),
       og, twitter,
     },
-    headings, textBlocks, buttons, images, links, sections, forms,
+    headings, textBlocks, buttons, images, links, sections, forms, colorBlocks,
     iframes: Array.from(document.querySelectorAll('iframe')).filter((f) => !isIgnored(f)).map((f) => abs(f.getAttribute('src') || '')).filter(Boolean).slice(0, 100),
     domStats: { elementCount, maxDepth, tagCounts },
     outline,

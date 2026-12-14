@@ -129,6 +129,13 @@ export async function capturePage(
         .evaluate(`(${FREEZE_SLIDERS_SCRIPT})()`)
         .catch(() => 0)) as number;
       if (frozen > 0) await page.waitForTimeout(1500); // let the slide transition finish
+      await page.evaluate(REPAIR_IMAGES_SCRIPT).catch(() => {});
+      await waitUntilStable(page);
+      await page.evaluate(REPAIR_IMAGES_SCRIPT).catch(() => {}); // images that failed while the page settled
+      await page.evaluate(MARK_POPUPS_SCRIPT).catch(() => {});
+      // A downloaded image can still be blank on screen until the browser has decoded it: wait for that (max 5 s).
+      await page.evaluate(DECODE_IMAGES_SCRIPT).catch(() => {});
+
       if (opts.waitAfterLoadMs) await page.waitForTimeout(opts.waitAfterLoadMs);
 
       const data = (await page.evaluate(
@@ -286,6 +293,81 @@ const RESTORE_OVERLAYS_SCRIPT = String.raw`(() => {
   document.getElementById('wcm-overlay-style')?.remove();
   for (const el of Array.from(document.querySelectorAll('[data-wcm-overlay],[data-wcm-frame]'))) { el.removeAttribute('data-wcm-overlay'); el.removeAttribute('data-wcm-frame'); }
 })()`;
+
+/**
+ * Pop-ups from other plugins: fixed-position boxes over the page that hold a form or look like a modal
+ * (popup/modal/lightbox/newsletter in class or id, role=dialog). Marked as ignored and hidden. Forms that are
+ * part of the page (not fixed over it) and headers/menus are left alone.
+ */
+/**
+ * High-resolution captures make the browser pick the largest srcset file; some sites list a broken file there
+ * (normal screens never load it). Such images are reloaded from their plain src, as a normal screen shows them.
+ */
+const REPAIR_IMAGES_SCRIPT = `(async () => {
+  const broken = Array.from(document.images).filter((i) => i.complete && i.naturalWidth === 0 && (i.srcset || (i.parentElement && i.parentElement.tagName === 'PICTURE')));
+  await Promise.all(broken.map((img) => new Promise((resolve) => {
+    const src = img.getAttribute('data-src') || img.getAttribute('src');
+    if (!src || src.startsWith('data:')) return resolve(null);
+    if (img.parentElement && img.parentElement.tagName === 'PICTURE') img.parentElement.querySelectorAll('source').forEach((s) => s.remove());
+    img.removeAttribute('srcset');
+    img.removeAttribute('sizes');
+    const t = setTimeout(resolve, 5000);
+    img.addEventListener('load', () => { clearTimeout(t); resolve(null); }, { once: true });
+    img.addEventListener('error', () => { clearTimeout(t); resolve(null); }, { once: true });
+    img.src = src + '';
+  })));
+  return broken.length;
+})()`;
+
+const MARK_POPUPS_SCRIPT = `(() => {
+  const vw = window.innerWidth, vh = window.innerHeight;
+  const named = /popup|pop-up|modal|lightbox|newsletter|subscribe|optin|overlay|backdrop/i;
+  for (const el of Array.from(document.querySelectorAll('body *'))) {
+    const cs = getComputedStyle(el);
+    if (cs.position !== 'fixed' || cs.display === 'none' || cs.visibility === 'hidden') continue;
+    if (el.closest('header, nav') || el.querySelector('nav')) continue;
+    const r = el.getBoundingClientRect();
+    const area = (Math.max(0, Math.min(r.right, vw) - Math.max(r.left, 0)) * Math.max(0, Math.min(r.bottom, vh) - Math.max(r.top, 0))) / (vw * vh);
+    const label = (el.id || '') + ' ' + (typeof el.className === 'string' ? el.className : '');
+    const dialog = el.getAttribute('role') === 'dialog' || el.getAttribute('aria-modal') === 'true';
+    const isPopup = (area > 0.5 && named.test(label)) || ((dialog || named.test(label)) && area > 0.05 && !!el.querySelector('form, input, iframe'));
+    if (!isPopup) continue;
+    el.setAttribute('data-wcm-ignore', 'popup');
+    el.style.setProperty('visibility', 'hidden', 'important');
+  }
+})()`;
+
+/** Snapshot of things that change while sections are still loading (height, text, pending images, placeholders). */
+const DECODE_IMAGES_SCRIPT = `(() => Promise.race([
+  Promise.all(Array.from(document.images).filter((i) => i.complete && i.naturalWidth > 1).map((i) => i.decode().catch(() => {}))),
+  new Promise((r) => setTimeout(r, 5000)),
+]).then(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))))()`;
+
+const STABILITY_SCRIPT = `(() => {
+  const imgs = Array.from(document.images);
+  const pending = imgs.filter((i) => !i.complete).length;
+  const placeholders = imgs.filter((i) => (i.getAttribute('src') || '').startsWith('data:') && (i.getAttribute('data-src') || i.getAttribute('data-lazy-src'))).length;
+  const body = document.body;
+  return [document.documentElement.scrollHeight, body ? body.innerText.length : 0, imgs.length, pending, placeholders].join('|');
+})()`;
+
+/**
+ * Sections that render late (sliders, lazy blocks, embedded widgets): waits until two snapshots in a row
+ * are identical and no image is still loading, for at most `maxMs` extra.
+ */
+async function waitUntilStable(page: Page, maxMs = 8000): Promise<void> {
+  const end = Date.now() + maxMs;
+  let last = "";
+  let same = 0;
+  while (Date.now() < end) {
+    const snap = (await page.evaluate(STABILITY_SCRIPT).catch(() => "")) as string;
+    const pending = Number(snap.split("|")[3] ?? 0);
+    same = snap && snap === last && pending === 0 ? same + 1 : 0;
+    if (same >= 2) return;
+    last = snap;
+    await page.waitForTimeout(500);
+  }
+}
 
 /**
  * Fallback: scrolls each frame into the middle of the window (where it is painted), captures it and pastes it

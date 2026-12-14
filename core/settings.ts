@@ -52,6 +52,24 @@ export const websiteSettingsSchema = z.object({
   checkExternalLinks: z.boolean().default(false),
   maxLinkChecks: z.number().int().min(0).max(2000).default(150),
   auth: authSettingsSchema.nullable().default(null),
+  /** Automatic comparison against the active baseline (run by the worker). */
+  schedule: z
+    .object({
+      enabled: z.boolean().default(false),
+      frequency: z.enum(["once", "daily", "weekly"]).default("daily"),
+      /** YYYY-MM-DD (once only). */
+      date: z.string().nullable().default(null),
+      /** Whole website, or only `urls`. */
+      scope: z.enum(["all", "selected"]).default("all"),
+      urls: z.array(z.string()).default([]),
+      time: z.string().regex(/^\d{2}:\d{2}$/).default("09:00"),
+      /** 0 = Sunday … 6 = Saturday (weekly only). */
+      weekday: z.number().int().min(0).max(6).default(1),
+      devices: z.enum(["both", "desktop", "mobile"]).default("both"),
+      /** When the schedule was switched on: earlier due times are not run. */
+      since: z.string().nullable().default(null),
+    })
+    .default({ enabled: false, frequency: "daily", date: null, scope: "all", urls: [], time: "09:00", weekday: 1, devices: "both", since: null }),
 });
 
 export type WebsiteSettings = z.infer<typeof websiteSettingsSchema>;
@@ -73,6 +91,21 @@ export const BUILTIN_IGNORE_SELECTORS = [
   "#CybotCookiebotDialog",
   "[class*='intercom-launcher']",
   "#hubspot-messages-iframe-container",
+  // Pop-ups that open after a few seconds (sometimes before the screenshot, sometimes not): never compared.
+  ".elementor-popup-modal",
+  ".pum-overlay",
+  ".pum-container",
+  "[id^='popmake-']",
+  "#popup-container",
+  ".mfp-wrap",
+  ".mfp-bg",
+  ".fancybox-container",
+  ".modal-backdrop",
+  ".sgpb-popup-overlay",
+  "[class*='sgpb-popup-dialog']",
+  "[class*='popup-overlay']",
+  "dialog[open]",
+  "[aria-modal='true']",
   "[data-wcm-ignore]",
 ];
 

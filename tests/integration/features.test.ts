@@ -89,3 +89,35 @@ describe("page selection features", () => {
     site.setVersion(1);
   }, 240_000);
 });
+
+describe("baseline import from a downloaded screenshots ZIP", () => {
+  it("restores a version from the ZIP (new and update-selected-pages) and compares against it", async () => {
+    const { exportRunZip } = await import("../../core/export/screenshots");
+    const { filesFromZip } = await import("../../core/baseline/import");
+    const { importBaselineFiles } = await import("../../core/services");
+    const repo = getRepo();
+    const active = (await repo.getWebsite(websiteId))!.activeBaselineId!;
+    const original = (await repo.listPages(active)).filter((p) => p.status === "captured");
+    const { stream } = await exportRunZip(active);
+    const chunks: Buffer[] = [];
+    for await (const c of stream) chunks.push(c as Buffer);
+    const files = filesFromZip(new Uint8Array(Buffer.concat(chunks)));
+
+    const created = await importBaselineFiles(websiteId, files, { mode: "new", label: "Restored", setActive: false });
+    expect(created.pages).toBe(original.length);
+    const imported = await repo.listPages(created.runId);
+    expect(imported.map((p) => p.urlKey).sort()).toEqual(original.map((p) => p.urlKey).sort());
+    const o = original.find((p) => p.urlKey === imported[0].urlKey && p.device === imported[0].device)!;
+    expect(imported[0].screenshotHeight).toBe(o.screenshotHeight); // information band removed again
+
+    // Update only one page of the active baseline from the upload.
+    const one = Object.fromEntries(Object.entries(files).filter(([k]) => k.includes(Object.keys(files).find((x) => x.endsWith("page-info.txt"))!.split("/").slice(0, -1).join("/") + "/")));
+    const updated = await importBaselineFiles(websiteId, one, { mode: "update" });
+    expect(updated.pages).toBe(1);
+    expect((await repo.listPages(updated.runId)).length).toBe(original.length + (await repo.listPages(active)).filter((p) => p.status !== "captured").length);
+
+    // Compare the website against the imported (screenshots-only) version.
+    const cmp = await run(await startCompare(websiteId, created.runId));
+    expect((await repo.getComparison(cmp.comparisonId as number))!.status).toBe("completed");
+  }, 240_000);
+});

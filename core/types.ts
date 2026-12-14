@@ -264,7 +264,7 @@ export interface PageData {
     twitter: Record<string, string>;
   };
   headings: Array<{ level: number; text: string; selector: string; box?: Box }>;
-  textBlocks: Array<{ tag: string; text: string; selector: string; box?: Box }>;
+  textBlocks: Array<{ tag: string; text: string; selector: string; box?: Box; /** computed CSS color (newer captures only) */ color?: string }>;
   buttons: Array<{ text: string; tag: string; href: string | null; selector: string; box?: Box }>;
   images: Array<{
     src: string;
@@ -291,6 +291,8 @@ export interface PageData {
     selector: string;
     box?: Box;
   }>;
+  /** Background colours of sections/large boxes (newer captures only). */
+  colorBlocks?: Array<{ selector: string; bg: string; box?: Box }>;
   forms: Array<{ action: string; method: string; selector: string; box?: Box; fields: Array<{ name: string; type: string; label: string }> }>;
   iframes: string[];
   domStats: { elementCount: number; maxDepth: number; tagCounts: Record<string, number> };

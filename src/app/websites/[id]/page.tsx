@@ -4,6 +4,8 @@ import { getRepo } from "@core/db";
 import { Empty, PageHeader, Section, StatusBadge } from "@/components/ui";
 import WebsiteActions, { RestoreBaselineButton, ResumeBaselineButton } from "@/components/WebsiteActions";
 import WorkerStatus from "@/components/WorkerStatus";
+import ScheduleCard from "@/components/ScheduleCard";
+import { nextDue } from "@core/schedule";
 import IgnoreRules from "@/components/IgnoreRules";
 import DeleteWebsiteButton from "@/components/DeleteWebsiteButton";
 import DeleteBaselineButton from "@/components/DeleteBaselineButton";
@@ -79,6 +81,16 @@ export default async function WebsitePage({ params }: { params: Promise<{ id: st
         activeVersion={activeVersion}
         suggestions={{ update: [...sugg.update], add: [...sugg.add], remove: [...sugg.remove], comparedOn: latestCmp ? fmtDate(latestCmp.createdAt) : null }}
       />
+
+      <div className="mb-5">
+        <ScheduleCard
+          websiteId={id}
+          schedule={website.settings.schedule}
+          nextRun={(() => { const d = nextDue(website.settings.schedule); return d ? d.toLocaleString("en-GB", { weekday: "short", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : null; })()}
+          hasBaseline={!!website.activeBaselineId}
+          baselineId={website.activeBaselineId ?? null}
+        />
+      </div>
 
       <Section title="Baseline versions & history" subtitle="Every saved version, what changed in it and which one is active" color="indigo">
         <PaginatedTable

@@ -24,13 +24,13 @@ export default async function JobsPage() {
           key: j.id,
           cells: (
             <>
-              <td>{j.type}</td>
+              <td className="whitespace-nowrap">{j.type.replace("_", " ")}</td>
               <td>{websites.find((w) => w.id === j.websiteId)?.name ?? "—"}</td>
               <td><StatusBadge status={j.status} /></td>
               <td>{Math.round(j.progress * 100)}%</td>
-              <td><Link href={`/jobs/${j.id}`} className="block max-w-xs truncate text-blue-700 hover:underline" title="Open job details and log">{j.error ?? j.message ?? "View details"}</Link></td>
-              <td className="whitespace-nowrap text-gray-500">{fmtDate(j.createdAt)}</td>
-              <td className="whitespace-nowrap text-gray-500">{fmtDate(j.finishedAt)}</td>
+              <td><Link href={`/jobs/${j.id}`} className="block max-w-[15rem] truncate text-blue-700 hover:underline" title="Open job details and log">{j.error ?? j.message ?? "View details"}</Link></td>
+              <td className="text-sm text-gray-500">{fmtDate(j.createdAt)}</td>
+              <td className="text-sm text-gray-500">{fmtDate(j.finishedAt)}</td>
               <td className="whitespace-nowrap"><DeleteRowButton url={`/api/jobs/${j.id}`} disabled={j.status === "queued" || j.status === "running"} disabledTitle="Cancel it or wait for it to finish first" confirmText="Delete this job and its log? Baselines and comparisons it created are kept." /></td>
             </>
           ),

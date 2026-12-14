@@ -47,7 +47,7 @@ function mismatchLine(c: Change): string {
  * PDF report. Without options: the full report (cover, mismatch summary with links, page-wise table,
  * one section per mismatched page). With `page` (+ `device`): the same report for just that page.
  */
-export async function buildPdfReport(comparisonId: number, opts: { page?: string; device?: Device } = {}): Promise<Buffer> {
+export async function buildPdfReport(comparisonId: number, opts: { page?: string; device?: Device; screens?: boolean } = {}): Promise<Buffer> {
   const m = await loadReportModel(comparisonId);
   const single = !!opts.page;
   if (single) {
@@ -95,10 +95,37 @@ export async function buildPdfReport(comparisonId: number, opts: { page?: string
 
   // ---------------- Cover / overall summary
   const s = m.comparison.summary!;
+  const baseLabel = `Baseline v${m.baseline.version} (${fmtShort(m.baseline.finishedAt ?? m.baseline.createdAt)})`;
+  const curLabel = `Current capture (${fmtShort(m.current.finishedAt ?? m.current.createdAt)})`;
+  /** Section heading with a coloured bar. */
+  const heading = (text: string, color = "#4f46e5") => {
+    ensure(40);
+    const y = doc.y;
+    doc.rect(L, y, 4, 18).fill(color);
+    bold();
+    doc.fontSize(13).fillColor("#1e1b4b").text(t(text), L + 10, y + 2, { width: W - 10 });
+    normal();
+    doc.x = L;
+    doc.y = Math.max(doc.y, y + 20);
+  };
+  const coverTop = doc.y;
+  doc.rect(0, 0, doc.page.width, coverTop + 62).fill("#4338ca");
+  doc.rect(0, coverTop + 62, doc.page.width, 4).fill("#a5b4fc");
   bold();
-  doc.fontSize(20).fillColor("#111827").text(single ? "Page change report" : "Website change report", { align: "left" });
+  doc.fontSize(21).fillColor("#ffffff").text(opts.screens ? "Screenshot comparison report" : single ? "Page change report" : "Website change report", L, coverTop + 8, { width: W });
   normal();
-  doc.moveDown(0.3).fontSize(11).fillColor("#374151");
+  doc.fontSize(10).fillColor("#e0e7ff").text(t(`${m.website.name} · ${baseLabel} vs ${curLabel}`), L, coverTop + 36, { width: W });
+  doc.x = L;
+  doc.y = coverTop + 80;
+  const verdictText = s.totalChanges ? `${s.totalChanges} visible change(s) found on ${s.pagesChanged} page view(s)` : "No changes found – every page matches the baseline";
+  const vy = doc.y;
+  doc.roundedRect(L, vy, W, 26, 5).fill(s.totalChanges ? "#fff7ed" : "#f0fdf4");
+  bold();
+  doc.fontSize(11.5).fillColor(s.totalChanges ? "#9a3412" : "#166534").text(t(verdictText), L + 10, vy + 7, { width: W - 20 });
+  normal();
+  doc.x = L;
+  doc.y = vy + 36;
+  doc.fontSize(11).fillColor("#374151");
   const kv: [string, string][] = [
     ["Website", `${m.website.name} (${m.website.baseUrl})`],
     ...(single && m.pages[0] ? ([["Page", `${m.pages[0].title ?? ""} – ${m.pages[0].url} (${m.pages[0].device})`]] as [string, string][]) : []),
@@ -118,9 +145,7 @@ export async function buildPdfReport(comparisonId: number, opts: { page?: string
 
   if (!single) {
     doc.moveDown();
-    bold();
-    doc.fontSize(13).fillColor("#111827").text("Overall change summary");
-    normal();
+    heading("Overall change summary");
     doc.moveDown(0.3).fontSize(10);
     table(doc, [
       ["Total changes", String(s.totalChanges), "Critical", String(s.bySeverity.critical ?? 0)],
@@ -147,9 +172,7 @@ export async function buildPdfReport(comparisonId: number, opts: { page?: string
   // ---------------- Mismatch summary (also the table of contents: each page links to its section)
   doc.moveDown();
   ensure(60);
-  bold();
-  doc.fontSize(13).fillColor("#111827").text(single ? "What does not match on this page" : "Mismatch summary – what does not match");
-  normal();
+  heading(single ? "What does not match on this page" : "Mismatch summary – what does not match", "#e11d48");
   if (!single) doc.fontSize(8.5).fillColor("#6b7280").text("Click a page name to jump to its detailed section with screenshots.");
   doc.moveDown(0.4);
   if (!groupList.length) doc.fontSize(10).fillColor("#065f46").text("No mismatches – everything matches the baseline.");
@@ -180,9 +203,7 @@ export async function buildPdfReport(comparisonId: number, opts: { page?: string
   if (!single) {
     doc.moveDown();
     ensure(60);
-    bold();
-    doc.fontSize(13).fillColor("#111827").text("Page-wise summary (all pages)");
-    normal();
+    heading("Page-wise summary (all pages)", "#0891b2");
     doc.moveDown(0.3).fontSize(9);
     table(doc, [["Page", "Device", "Status", "Changes", "Crit/High"], ...m.pages.map((p) => [t(`${p.title ?? ""}\n${p.url}`), p.device, PAGE_STATUS_TEXT[p.status] ?? p.status, String(p.changeCount), `${p.bySeverity.critical ?? 0}/${p.bySeverity.high ?? 0}`])], [W * 0.5, W * 0.1, W * 0.2, W * 0.1, W * 0.1], true);
   }
@@ -220,7 +241,41 @@ export async function buildPdfReport(comparisonId: number, opts: { page?: string
   };
   const read = async (k: string | null | undefined) => (k && (await storage.exists(k)) ? storage.read(k) : null);
 
-  for (const [gi, list] of groupList.entries()) {
+  // Screenshot report: every page (changed or not), whole page baseline | current side by side.
+  if (opts.screens) {
+    const repo = (await import("../db")).getRepo();
+    const [bp, cp] = await Promise.all([repo.listPages(m.baseline.id), repo.listPages(m.current.id)]);
+    const find = (list: typeof bp, p: { urlKey: string; device: string }) => list.find((x) => x.urlKey === p.urlKey && x.device === p.device);
+    for (const [pi, p] of m.pages.entries()) {
+      const b = find(bp, p), c = find(cp, p);
+      if (!b?.screenshotPath && !c?.screenshotPath) continue;
+      doc.addPage();
+      const top = doc.y;
+      const changed = p.changeCount > 0;
+      doc.rect(L, top, W, 46).fill(changed ? "#fff7ed" : "#f0fdf4");
+      doc.rect(L, top, 4, 46).fill(changed ? "#ea580c" : "#16a34a");
+      bold();
+      doc.fontSize(12).fillColor("#1e1b4b").text(t(`${pi + 1}. ${p.title ?? p.url}`), L + 12, top + 6, { width: W - 20 });
+      normal();
+      doc.fontSize(8.5).fillColor("#2563eb").text(p.url, L + 12, top + 22, { width: W - 20, link: p.url, underline: true });
+      doc.fontSize(8.5).fillColor(changed ? "#9a3412" : "#166534").text(t(`${p.device} · ${PAGE_STATUS_TEXT[p.status] ?? p.status}${changed ? ` · ${p.changeCount} change(s)` : " · no changes"}`), L + 12, top + 33, { width: W - 20 });
+      doc.x = L;
+      doc.y = top + 54;
+      const marks = m.changes.filter((x) => x.urlKey === p.urlKey && x.device === p.device);
+      const mk = (side: "b" | "a"): AnnotateMark[] =>
+        marks.flatMap((x) => (x.category === "visual" ? (x.evidence.regions ?? []).map((r) => ({ box: [r.x, r.y, r.width, r.height] as Box, color: highlightColor(x) })) : [side === "b" ? x.evidence.beforeBox : x.evidence.afterBox].filter((bx): bx is Box => !!bx).map((box) => ({ box, color: highlightColor(x) }))));
+      const [bs, cs] = await Promise.all([read(b?.screenshotPath), read(c?.screenshotPath)]);
+      if (images < MAX_IMAGES)
+        drawPair(
+          [bs ? await annotateFullPage(bs, mk("b"), FULL_PAGE_PX, 6000, cssW(p.device)) : null, cs ? await annotateFullPage(cs, mk("a"), FULL_PAGE_PX, 6000, cssW(p.device)) : null],
+          [baseLabel, curLabel],
+          640,
+          ["No baseline screenshot", "No current screenshot"],
+        );
+    }
+  }
+
+  for (const [gi, list] of (opts.screens ? [] : groupList).entries()) {
     doc.addPage();
     doc.addNamedDestination(dest(gi));
     const first = list[0];
@@ -230,7 +285,7 @@ export async function buildPdfReport(comparisonId: number, opts: { page?: string
     // Header band: page name, full URL (clickable), device and status.
     const bandTop = doc.y;
     const bandH = 54;
-    doc.rect(L, bandTop, W, bandH).fill("#1e1b4b");
+    doc.rect(L, bandTop, W, bandH).fill("#4338ca");
     bold();
     doc.fontSize(13).fillColor("#ffffff").text(t(`${single ? "" : `${gi + 1}. `}${pageName(first)}`), L + 10, bandTop + 7, { width: W - 20 });
     normal();
@@ -261,7 +316,7 @@ export async function buildPdfReport(comparisonId: number, opts: { page?: string
           beforeShot ? await annotateFullPage(beforeShot, bMarks, FULL_PAGE_PX, 6000, cssW(first.device)) : null,
           nowShot ? await annotateFullPage(nowShot, aMarks, FULL_PAGE_PX, 6000, cssW(first.device)) : null,
         ],
-        ["Before (saved baseline)", "Now (latest check)"],
+        [baseLabel, curLabel],
         560,
         ["No baseline screenshot", "No current screenshot – the page could not be loaded during the latest check"],
       );
@@ -307,7 +362,7 @@ export async function buildPdfReport(comparisonId: number, opts: { page?: string
         } else if (ev.baselineCrop || ev.currentCrop) {
           pair = await Promise.all([read(ev.baselineCrop), read(ev.currentCrop)]);
         }
-        if (pair && (pair[0] || pair[1])) drawPair(pair, ["Before (saved baseline)", "Now (latest check)"], 200, ["Not on the page before", "Not on the page now"]);
+        if (pair && (pair[0] || pair[1])) drawPair(pair, [baseLabel, curLabel], 200, ["Not on the page before", "Not on the page now"]);
       }
 
       line("Was (baseline)", c.expected);
@@ -339,6 +394,9 @@ export async function buildPdfReport(comparisonId: number, opts: { page?: string
   return done;
 }
 
+function fmtShort(iso: string) {
+  return new Date(iso).toLocaleString("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+}
 function fmt(iso: string) {
   return new Date(iso).toISOString().replace("T", " ").slice(0, 16) + " UTC";
 }
@@ -354,10 +412,13 @@ function table(doc: PDFKit.PDFDocument, rows: string[][], widths: number[], head
     const h = Math.max(...heights) + 6;
     if (doc.y + h > doc.page.height - doc.page.margins.bottom) doc.addPage();
     const y = doc.y;
-    if (headerRow && ri === 0) doc.rect(x0, y, widths.reduce((a, b) => a + b, 0), h).fill("#f3f4f6");
+    const total = widths.reduce((a, b) => a + b, 0);
+    if (headerRow && ri === 0) doc.rect(x0, y, total, h).fill("#e0e7ff");
+    else if (ri % 2 === 1) doc.rect(x0, y, total, h).fill("#f8fafc");
     let x = x0;
     row.forEach((cell, i) => {
-      doc.fillColor("#111827").text(cell, x + 4, y + 3, { width: widths[i] - 8 });
+      const color = headerRow && ri === 0 ? "#3730a3" : /^Changed|^Removed|^HTTP error/.test(cell) ? "#c2410c" : /^Unchanged/.test(cell) ? "#15803d" : "#111827";
+      doc.fillColor(color).text(cell, x + 4, y + 3, { width: widths[i] - 8 });
       x += widths[i];
     });
     doc.moveTo(x0, y + h).lineTo(x, y + h).lineWidth(0.3).strokeColor("#e5e7eb").stroke();

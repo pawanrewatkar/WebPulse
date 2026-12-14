@@ -10,46 +10,54 @@ interface ChangeLike {
   description: string;
 }
 
-/** Short, non-technical title such as "Button removed" or "Link leads to an error page". */
+/** Plain title in "compared with baseline" wording, e.g. "Image not matched with baseline". */
 export function friendlyTitle(c: ChangeLike): string {
   const t = c.changeType;
   const d = c.description;
+  const colour = /^(Background|Text) colour changed/.exec(d);
+  if (colour) return `${colour[1]} colour not matched with baseline`;
+  const was = (what: string) => `${what} from baseline not found in latest check`;
+  const extra = (what: string) => `Extra ${what} appears in latest check (not in baseline)`;
   switch (c.category) {
     case "page":
-      if (t === "removed") return "Page removed (no longer found)";
-      if (t === "added") return /linked from the site returns/.test(d) ? "New link leads to an error page" : "New page";
-      if (t === "potentially_broken") return /could not be loaded/.test(d) ? "Page could not be loaded" : "Page shows an error";
-      return "Page status changed";
+      if (t === "removed") return was("Page");
+      if (t === "added") return /linked from the site returns/.test(d) ? "New link in latest check leads to an error page" : extra("page");
+      if (t === "potentially_broken") return /could not be loaded/.test(d) ? "Page could not be loaded in latest check" : "Page shows an error in latest check";
+      return "Page status not matched with baseline";
     case "visual":
-      return "Page looks different";
-    case "content":
-      if (t === "modified" && /^(Text|Spacing) changed in /.test(d)) return d.split(":")[0]; // "Spacing changed in a paragraph"
-      return t === "added" ? "Text added" : t === "removed" ? "Text removed" : "Text changed";
+      return "Page appearance not matched with baseline";
+    case "content": {
+      const m = /^(Text|Spacing) changed in (.+?):/.exec(d);
+      if (t === "modified" && m) return m[1] === "Spacing" ? `Spacing differs from baseline in ${m[2]}` : `Content seems different from baseline in ${m[2]}`;
+      return t === "added" ? extra("text") : t === "removed" ? was("Text") : "Content seems different from baseline";
+    }
     case "heading":
-      return t === "added" ? "Heading added" : t === "removed" ? "Heading removed" : "Heading changed";
+      return t === "added" ? extra("heading") : t === "removed" ? was("Heading") : "Heading text not matched with baseline";
     case "cta":
-      return t === "added" ? "Button added" : t === "removed" ? "Button removed" : "Button now links somewhere else";
+      return t === "added" ? extra("button") : t === "removed" ? was("Button") : "Button link not matched with baseline";
     case "image":
-      if (t === "potentially_broken") return "Image is broken";
-      if (/alt text/i.test(d)) return "Hidden image description (alt text) changed – the picture itself is the same";
-      return t === "added" ? "Image added" : t === "removed" ? "Image removed" : "Image changed";
+      if (t === "potentially_broken") return "Image is broken in latest check";
+      if (/size on the page/i.test(d)) return "Image size not matched with baseline";
+      if (/file resolution/i.test(d)) return "Same picture as baseline, different file resolution (looks the same)";
+      if (/alt text/i.test(d)) return "Hidden image description (alt text) not matched with baseline – the picture is the same";
+      return t === "added" ? extra("image") : t === "removed" ? was("Image") : "Image not matched with baseline";
     case "link":
-      if (t === "potentially_broken") return "Link leads to an error page";
-      return t === "added" ? "Link added" : t === "removed" ? "Link removed" : "Link text changed";
+      if (t === "potentially_broken") return "Link leads to an error page in latest check";
+      return t === "added" ? extra("link") : t === "removed" ? was("Link") : "Link text not matched with baseline";
     case "metadata":
-      if (/title/i.test(d)) return "Page title changed (shown in Google and the browser tab)";
-      if (/description/i.test(d)) return "Google description changed";
-      if (/noindex/i.test(d)) return "Page hidden from Google";
-      if (/redirect/i.test(d)) return "Page now redirects elsewhere";
-      return "Search/sharing information changed";
+      if (/title/i.test(d)) return "Page title (Google / browser tab) not matched with baseline";
+      if (/description/i.test(d)) return "Google description not matched with baseline";
+      if (/noindex/i.test(d)) return "Page hidden from Google in latest check";
+      if (/redirect/i.test(d)) return "Page now redirects elsewhere (not in baseline)";
+      return "Search/sharing information not matched with baseline";
     case "section":
-      return t === "added" ? "New section on the page" : t === "removed" ? "Section missing from the page" : "Section changed";
+      return t === "added" ? extra("section") : t === "removed" ? was("Section") : "Section not matched with baseline";
     case "structure":
-      return "Page code structure changed (technical)";
+      return "Page code structure not matched with baseline (technical)";
     case "form":
-      return t === "added" ? "Form added" : t === "removed" ? "Form removed" : "Form fields changed";
+      return t === "added" ? extra("form") : t === "removed" ? was("Form") : "Form fields not matched with baseline";
     case "responsive":
-      return t === "potentially_broken" ? "Page does not fit the screen" : "Screen-fit problem fixed";
+      return t === "potentially_broken" ? "Page does not fit the screen in latest check" : "Screen-fit problem from baseline is fixed";
     default:
       return d;
   }

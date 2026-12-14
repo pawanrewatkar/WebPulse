@@ -130,7 +130,7 @@ describe("automatic comparison v1 → v2", () => {
     expect(wb.worksheets.map((w) => w.name)).toEqual(expect.arrayContaining(["Summary", "Pages", "Changes"]));
     const ws = wb.getWorksheet("Changes")!;
     const headers = (ws.getRow(1).values as string[]).filter(Boolean);
-    for (const h of ["Page name", "URL", "Device", "Category", "Severity", "Description", "Expected / baseline result", "Actual / current result", "Steps to reproduce / verify", "Before evidence", "After evidence", "Review status", "Page comparison status"]) {
+    for (const h of ["Page name", "URL", "Device", "Change", "Severity", "Details", "Baseline (was)", "Latest check (now)", "Baseline picture", "Latest picture", "What to do", "Review status"]) {
       expect(headers).toContain(h);
     }
     const visible = changes.filter((c) => c.reviewStatus !== "ignored");

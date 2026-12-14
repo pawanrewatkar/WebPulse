@@ -62,7 +62,12 @@ export default function BaselineUpdateDialog(props: {
     }
   };
   const shown = useMemo(
-    () => pages.filter((p) => !filter || p.urlKey.toLowerCase().includes(filter.toLowerCase()) || (p.title ?? "").toLowerCase().includes(filter.toLowerCase())),
+    () => {
+      // Pasted full URLs match too: ignore http(s)://, www. and a trailing slash on both sides.
+      const norm = (v: string) => v.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/+$/, "");
+      const q = norm(filter);
+      return pages.filter((p) => !q || norm(p.urlKey).includes(q) || (p.title ?? "").toLowerCase().includes(filter.trim().toLowerCase()));
+    },
     [pages, filter],
   );
   const s = props.suggestions;

@@ -55,6 +55,28 @@ function visualSeverity(pct: number): Severity {
   return pct >= 15 ? "high" : pct >= 3 ? "medium" : "low";
 }
 
+/** True when the same headings/text/images sit at different positions (spacing or layout moved). */
+function layoutMoved(a: PageData, b: PageData): boolean {
+  const pos = (items: Array<{ box?: [number, number, number, number] }>, key: (i: never) => string) => {
+    const m = new Map<string, number>();
+    for (const i of items) if (i.box) m.set(key(i as never), i.box[1]);
+    return m;
+  };
+  const lists: Array<[Array<{ box?: [number, number, number, number] }>, Array<{ box?: [number, number, number, number] }>, (i: never) => string]> = [
+    [a.headings, b.headings, (i: { text: string }) => i.text],
+    [a.textBlocks, b.textBlocks, (i: { text: string }) => i.text],
+    [a.images, b.images, (i: { src: string }) => i.src],
+  ];
+  for (const [x, y, key] of lists) {
+    const px = pos(x, key);
+    for (const [k, top] of pos(y, key)) {
+      const t = px.get(k);
+      if (t !== undefined && Math.abs(t - top) > 2) return true;
+    }
+  }
+  return false;
+}
+
 export interface PairResult {
   detected: Detected[];
   visual: null | { diffPercent: number; diffKey: string | null; regions: { x: number; y: number; width: number; height: number }[]; beforeHeight: number; afterHeight: number };
@@ -109,7 +131,12 @@ export async function comparePagePair(
     }
     const v = await visualDiff(bCss, aCss, { threshold: settings.visualThreshold, maxHeight: settings.maxScreenshotHeight });
     let diffKey: string | null = null;
-    if (v.diffPercent >= settings.visualMinDiffPercent) {
+    // Spacing check off: if the page text/images/sections/colours all match and the pixels differ only
+    // because things moved (page height or element positions changed), it is a spacing change – skip it.
+    const spacingOnly =
+      opts.checkSpacing === false && !!bd && !!ad && detected.length === 0 &&
+      (Math.abs(v.beforeHeight - v.afterHeight) > 2 || layoutMoved(bd, ad));
+    if (v.diffPercent >= settings.visualMinDiffPercent && !spacingOnly) {
       diffKey = `${outPrefix}/diff.png`;
       await storage.write(diffKey, v.diffPng);
       const heightNote =

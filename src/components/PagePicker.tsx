@@ -13,6 +13,12 @@ export const pathOf = (u: string) => {
 };
 
 /** Groups URLs by their first path segment ("/blog/a", "/blog/b" → folder "blog"); single pages stay ungrouped. */
+/** Search that also matches pasted full URLs (ignores http(s)://, www. and a trailing slash). */
+export function urlMatches(url: string, query: string): boolean {
+  const norm = (v: string) => v.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/+$/, "");
+  return norm(url).includes(norm(query));
+}
+
 export function groupByFolder<T>(items: T[], urlOf: (t: T) => string): Array<{ folder: string | null; items: T[] }> {
   const m = new Map<string, T[]>();
   for (const it of items) {
@@ -33,6 +39,8 @@ export default function PagePicker(props: {
   description: string;
   urls: string[];
   allSelected?: boolean;
+  /** Pages ticked when the dialog opens. */
+  initial?: string[];
   confirmLabel: (n: number) => string;
   busy?: boolean;
   error?: string | null;
@@ -42,9 +50,9 @@ export default function PagePicker(props: {
   extra?: React.ReactNode;
 }) {
   useLockBodyScroll();
-  const [sel, setSel] = useState<Set<string>>(new Set(props.allSelected ? props.urls : []));
+  const [sel, setSel] = useState<Set<string>>(new Set(props.allSelected ? props.urls : (props.initial ?? [])));
   const [filter, setFilter] = useState("");
-  const shown = useMemo(() => props.urls.filter((u) => !filter || u.toLowerCase().includes(filter.toLowerCase())), [props.urls, filter]);
+  const shown = useMemo(() => props.urls.filter((u) => !filter || urlMatches(u, filter)), [props.urls, filter]);
   const groups = useMemo(() => groupByFolder(shown, (u) => u), [shown]);
   const toggle = (urls: string[], on: boolean) => {
     const n = new Set(sel);

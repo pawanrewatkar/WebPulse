@@ -221,3 +221,26 @@ describe("visible-only mode", () => {
     expect(isHiddenChange(d({ category: "content", changeType: "modified", description: "Text changed in a paragraph" }), b, a)).toBe(false);
   });
 });
+
+describe("colour changes", () => {
+  it("reports background and text colour changes", async () => {
+    const { detectColors } = await import("../../core/compare/detectors");
+    const page = (bg: string, color: string) => ({ colorBlocks: [{ selector: "section#hero", bg }], textBlocks: [{ tag: "h2", text: "Welcome", selector: "h2", color }] }) as unknown as PageData;
+    const out = detectColors(page("rgb(249, 246, 236)", "rgb(46, 8, 84)"), page("rgb(255, 255, 255)", "rgb(30, 64, 175)"), { textFilters: [] } as unknown as DetectContext);
+    expect(out.map((d) => d.description)).toEqual(["Background colour changed: #F9F6EC → #FFFFFF", "Text colour changed: #2E0854 → #1E40AF"]);
+    expect(detectColors(page("rgb(1, 2, 3)", "rgb(1, 2, 3)"), page("rgb(1, 2, 3)", "rgb(1, 2, 3)"), { textFilters: [] } as unknown as DetectContext)).toEqual([]);
+  });
+});
+
+describe("schedule", () => {
+  it("finds the latest due time for daily and weekly schedules", async () => {
+    const { lastDue } = await import("../../core/schedule");
+    const now = new Date(2026, 11, 10, 8, 0); // Thu 10 Dec 2026 08:00
+    const base = { enabled: true, time: "09:00", weekday: 1, devices: "both" as const, since: null, date: null, scope: "all" as const, urls: [] };
+    expect(lastDue({ ...base, frequency: "daily" }, now)).toEqual(new Date(2026, 11, 9, 9, 0));
+    expect(lastDue({ ...base, frequency: "weekly" }, now)).toEqual(new Date(2026, 11, 7, 9, 0)); // Monday
+    expect(lastDue({ ...base, enabled: false, frequency: "daily" }, now)).toBeNull();
+    expect(lastDue({ ...base, frequency: "once", date: "2026-12-10" }, now)).toBeNull(); // later today
+    expect(lastDue({ ...base, frequency: "once", date: "2026-12-09" }, now)).toEqual(new Date(2026, 11, 9, 9, 0));
+  });
+});

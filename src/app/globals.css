@@ -95,6 +95,9 @@ body {
   .pill-solid-sky {
     @apply bg-linear-to-r from-sky-500 to-blue-600 text-white shadow-sky-200 ring-transparent hover:from-sky-600 hover:to-blue-700;
   }
+  .pill-solid-violet {
+    @apply bg-linear-to-r from-violet-500 to-fuchsia-600 text-white shadow-violet-200 ring-transparent hover:from-violet-600 hover:to-fuchsia-700;
+  }
 }
 
 /* Accent colour for checkboxes / radios */

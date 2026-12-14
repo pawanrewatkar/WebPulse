@@ -55,8 +55,10 @@ const imageKey = (src: string) => {
  */
 export function isHiddenChange(d: Detected, before: PageData, after: PageData): boolean {
   if (d.category === "structure") return true;
+  // The link itself looks the same on the page; only the page it opens has an error.
+  if (d.changeType === "potentially_broken" && (d.category === "link" || d.category === "cta")) return true;
   if (d.category === "metadata") return !/redirects/.test(d.description);
-  if (d.category === "image" && d.changeType === "modified" && /alt text/i.test(d.description)) return true;
+  if (d.category === "image" && d.changeType === "modified" && /alt text|file resolution/i.test(d.description)) return true;
   if (d.category === "cta" && /points to a different URL/.test(d.description)) return true;
   if (d.category === "link" && (d.changeType === "removed" || d.changeType === "added")) {
     const text = (d.changeType === "removed" ? d.expected : d.actual)?.split(" → ")[0]?.trim();
@@ -66,8 +68,11 @@ export function isHiddenChange(d: Detected, before: PageData, after: PageData): 
   return false;
 }
 
+/** Sections/forms of pop-ups that open after a few seconds (older baselines captured them sometimes). */
+const POPUP_RE = /popup|pop-up|pum-|popmake|elementor-popup|mfp-|fancybox|sgpb|modal/i;
+
 export function detectChanges(before: PageData, after: PageData, ctx: DetectContext): Detected[] {
-  const all = detectAll(before, after, ctx);
+  const all = detectAll(before, after, ctx).filter((d) => !((d.category === "section" || d.category === "form") && d.changeType !== "modified" && POPUP_RE.test(`${d.selector ?? ""} ${d.description}`)));
   return ctx.includeHidden === false ? all.filter((d) => !isHiddenChange(d, before, after)) : all;
 }
 
@@ -83,7 +88,41 @@ function detectAll(before: PageData, after: PageData, ctx: DetectContext): Detec
     ...detectForms(before, after),
     ...detectStructure(before, after),
     ...detectResponsive(before, after, ctx),
+    ...detectColors(before, after, ctx),
   ];
+}
+
+/** "rgb(46, 8, 84)" → "#2E0854" (alpha < 1 kept as rgba text). */
+export function cssColorHex(c: string): string {
+  const m = c.match(/rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)(?:[,\s/]+([\d.]+))?/);
+  if (!m) return c;
+  if (m[4] !== undefined && Number(m[4]) < 1) return c;
+  return "#" + [m[1], m[2], m[3]].map((x) => Number(x).toString(16).padStart(2, "0")).join("").toUpperCase();
+}
+
+/** Visible colour changes: section/box backgrounds and text colours (only when both captures recorded colours). */
+export function detectColors(b: PageData, a: PageData, ctx: DetectContext): Detected[] {
+  const out: Detected[] = [];
+  if (b.colorBlocks && a.colorBlocks) {
+    const before = new Map(b.colorBlocks.map((x) => [stableId(x.selector), x]));
+    for (const x of a.colorBlocks) {
+      const y = before.get(stableId(x.selector));
+      if (!y || cssColorHex(y.bg) === cssColorHex(x.bg)) continue;
+      out.push({ category: "section", changeType: "modified", severity: "medium", description: `Background colour changed: ${cssColorHex(y.bg)} → ${cssColorHex(x.bg)}`, expected: cssColorHex(y.bg), actual: cssColorHex(x.bg), selector: x.selector, beforeBox: y.box, afterBox: x.box });
+    }
+  }
+  const key = (t: PageData["textBlocks"][number]) => `${t.tag}|${normalizeText(t.text, ctx.textFilters)}`;
+  const bt = new Map(b.textBlocks.filter((t) => t.color).map((t) => [key(t), t]));
+  const changed: Detected[] = [];
+  for (const t of a.textBlocks) {
+    const o = t.color ? bt.get(key(t)) : undefined;
+    if (!o?.color || cssColorHex(o.color) === cssColorHex(t.color!)) continue;
+    changed.push({ category: "content", changeType: "modified", severity: "low", description: `Text colour changed: ${cssColorHex(o.color)} → ${cssColorHex(t.color!)}`, expected: `${truncate(o.text, 200)} (${cssColorHex(o.color)})`, actual: `${truncate(t.text, 200)} (${cssColorHex(t.color!)})`, selector: t.selector, beforeBox: o.box, afterBox: t.box });
+  }
+  // A site-wide colour change would list every block: keep the first few and summarise the rest.
+  out.push(...changed.slice(0, 10));
+  if (changed.length > 10) out.push({ category: "content", changeType: "modified", severity: "low", description: `Text colour changed on ${changed.length - 10} more text block(s)`, expected: null, actual: null, selector: null });
+  return out;
 }
 
 function fieldChange(category: ChangeCategory, label: string, a: string, b: string, severity: Severity): Detected | null {
@@ -254,8 +293,10 @@ export function detectImages(b: PageData, a: PageData, ctx: DetectContext): Dete
     for (const i of d.images) if (!m.has(imageKey(i.src))) m.set(imageKey(i.src), i);
     return m;
   };
-  const mb = group(b);
-  const ma = group(a);
+  // Only pictures a visitor can see (0×0 = hidden, e.g. inside a closed menu or the back of a flip card).
+  const shown = (d: PageData): PageData => ({ ...d, images: d.images.filter((i) => (i.width > 0 && i.height > 0) || !i.loaded) }); // broken images are still reported
+  const mb = group(shown(b));
+  const ma = group(shown(a));
   const inHtml = (html: string | null | undefined, src: string) => {
     if (!html) return false;
     try {
@@ -299,8 +340,13 @@ export function detectImages(b: PageData, a: PageData, ctx: DetectContext): Dete
     const nowBroken = isBroken(x, ctx.linkChecksAfter);
     const wasBroken = isBroken(y, ctx.linkChecksBefore);
     if (nowBroken.broken && !wasBroken.broken) out.push(brokenImage(x, nowBroken));
-    else if (y.loaded && x.loaded && y.naturalWidth && x.naturalWidth && (y.naturalWidth !== x.naturalWidth || y.naturalHeight !== x.naturalHeight))
-      out.push({ category: "image", changeType: "modified", severity: "low", description: "Image dimensions changed (same URL, different file)", expected: `${y.naturalWidth}×${y.naturalHeight}`, actual: `${x.naturalWidth}×${x.naturalHeight}`, selector: x.selector, beforeBox: y.box, afterBox: x.box });
+    // 1×1 = lazy-load placeholder (picture not loaded yet), 0×0 on the page = not visible: nothing to compare.
+    else if (y.loaded && x.loaded && y.naturalWidth > 1 && x.naturalWidth > 1 && y.width > 0 && x.width > 0) {
+      if (Math.abs(y.width - x.width) > 4 || Math.abs(y.height - x.height) > 4)
+        out.push({ category: "image", changeType: "modified", severity: "medium", description: `Image size on the page changed: ${y.width}×${y.height}px → ${x.width}×${x.height}px`, expected: `${y.width}×${y.height}px`, actual: `${x.width}×${x.height}px`, selector: x.selector, beforeBox: y.box, afterBox: x.box });
+      else if (y.naturalWidth !== x.naturalWidth || y.naturalHeight !== x.naturalHeight)
+        out.push({ category: "image", changeType: "modified", severity: "low", description: "Image file resolution changed (same picture, same size on the page)", expected: `${y.naturalWidth}×${y.naturalHeight}`, actual: `${x.naturalWidth}×${x.naturalHeight}`, selector: x.selector, beforeBox: y.box, afterBox: x.box });
+    }
   }
   return out;
 }
