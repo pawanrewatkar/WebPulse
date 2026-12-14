@@ -4,7 +4,7 @@ import { filesFromZip, type FileMap } from "@core/baseline/import";
 import { handler, parseId, type Ctx } from "@/lib/api";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 300; // Vercel Hobby allows at most 300 s
+export const maxDuration = 600;
 
 /**
  * multipart/form-data: files (a .zip, or every file of an extracted folder with matching "paths"),
