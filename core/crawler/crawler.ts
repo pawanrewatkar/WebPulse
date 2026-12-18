@@ -311,21 +311,25 @@ async function checkLinks(context: BrowserContext, pages: PageData[], website: W
       }
     }
   const results: Omit<LinkCheck, "runId">[] = [];
-  let n = 0;
   // Unloaded images get a small reserved budget even when maxLinkChecks is 0.
   const budget = s.maxLinkChecks + 25;
-  for (const url of new Set([...imgUrls, ...urls])) {
-    if (n >= budget) break;
-    await ctx.checkCancelled();
-    n++;
-    let r = await safeFetch(context.request, url, { method: "HEAD", timeoutMs: 15_000 });
-    if (r.status === null || r.status === 405 || r.status === 501 || r.status === 403) {
-      r = await safeFetch(context.request, url, { method: "GET", timeoutMs: 15_000 });
+  const list = [...new Set([...imgUrls, ...urls])].slice(0, budget);
+  // Several links at once (8 in parallel) with a shorter wait, so a few slow links do not hold up the run.
+  let next = 0;
+  const one = async () => {
+    while (next < list.length) {
+      const url = list[next++];
+      await ctx.checkCancelled();
+      let r = await safeFetch(context.request, url, { method: "HEAD", timeoutMs: 10_000 });
+      if (r.status === null || r.status === 405 || r.status === 501 || r.status === 403) {
+        r = await safeFetch(context.request, url, { method: "GET", timeoutMs: 10_000 });
+      }
+      const ok = r.status !== null && r.status < 400;
+      results.push({ url, status: r.status, ok, error: r.error ?? (ok ? null : `HTTP ${r.status}`) });
+      if (!ok) ctx.log.info(`Broken link: ${url} → ${r.status ?? r.error}`);
     }
-    const ok = r.status !== null && r.status < 400;
-    results.push({ url, status: r.status, ok, error: r.error ?? (ok ? null : `HTTP ${r.status}`) });
-    if (!ok) ctx.log.info(`Broken link: ${url} → ${r.status ?? r.error}`);
-  }
+  };
+  await Promise.all(Array.from({ length: Math.min(8, list.length) }, one));
   if (urls.size + imgUrls.size > budget) ctx.log.info(`Link check limit reached (${s.maxLinkChecks} of ${urls.size} links checked)`);
   return results;
 }

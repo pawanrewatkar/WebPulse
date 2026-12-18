@@ -6,13 +6,15 @@ import ScheduledBanner, { type ActiveRun, type ScheduledRun, type UpcomingRun } 
 export default async function ScheduledNotices() {
   try {
     const repo = getRepo();
-    const since = Date.now() - 7 * 24 * 3600_000;
+    const since = Date.now() - 24 * 3600_000; // finished-run messages show for 24 hours only
     const all = await repo.listJobs({ limit: 300 });
     const activeJobs = all.filter((j) => j.type === "compare" && j.payload?.scheduled && (j.status === "running" || j.status === "queued"));
     const jobs = all.filter(
       (j) => j.type === "compare" && j.payload?.scheduled && j.finishedAt && Date.parse(j.finishedAt) > since && (j.status === "completed" || j.status === "failed"),
     );
     const websites = await repo.listWebsites();
+    // Hide results whose comparison was deleted (their report link would not open).
+    const existing = new Set((await repo.listComparisons()).map((c) => c.id));
     const active: ActiveRun[] = activeJobs.map((j) => ({
       jobId: j.id,
       website: websites.find((w) => w.id === j.websiteId)?.name ?? "website",
@@ -21,7 +23,7 @@ export default async function ScheduledNotices() {
       message: j.message ?? "",
       pages: Array.isArray(j.payload?.urls) ? (j.payload.urls as string[]).length : null,
     }));
-    const runs: ScheduledRun[] = jobs.map((j) => ({
+    const runs: ScheduledRun[] = jobs.filter((j) => j.status !== "completed" || existing.has(j.result?.comparisonId as number)).map((j) => ({
       jobId: j.id,
       website: websites.find((w) => w.id === j.websiteId)?.name ?? "website",
       ok: j.status === "completed",

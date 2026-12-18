@@ -66,10 +66,12 @@ export const websiteSettingsSchema = z.object({
       /** 0 = Sunday … 6 = Saturday (weekly only). */
       weekday: z.number().int().min(0).max(6).default(1),
       devices: z.enum(["both", "desktop", "mobile"]).default("both"),
+      /** Also check each UI section against the baseline. */
+      checkUI: z.boolean().default(false),
       /** When the schedule was switched on: earlier due times are not run. */
       since: z.string().nullable().default(null),
     })
-    .default({ enabled: false, frequency: "daily", date: null, scope: "all", urls: [], time: "09:00", weekday: 1, devices: "both", since: null }),
+    .default({ enabled: false, frequency: "daily", date: null, scope: "all", urls: [], time: "09:00", weekday: 1, devices: "both", checkUI: false, since: null }),
 });
 
 export type WebsiteSettings = z.infer<typeof websiteSettingsSchema>;

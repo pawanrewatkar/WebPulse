@@ -51,6 +51,13 @@ export function friendlyTitle(c: ChangeLike): string {
       if (/redirect/i.test(d)) return "Page now redirects elsewhere (not in baseline)";
       return "Search/sharing information not matched with baseline";
     case "section":
+      if (/^UI section /.test(d)) {
+        const m = /^UI section (.+?) (stretched vertically|squeezed vertically|looks different|text changed|image changed|alignment looks different|spacing differs)/.exec(d);
+        if (m) {
+          const who = m[1] === "header" ? "Header" : `Section ${m[1]}`;
+          return /vertically/.test(m[2]) ? `${who} appears ${m[2]} compared with baseline` : m[2] === "looks different" ? `${who} looks different from baseline` : `${who}: ${m[2]} from baseline`;
+        }
+      }
       return t === "added" ? extra("section") : t === "removed" ? was("Section") : "Section not matched with baseline";
     case "structure":
       return "Page code structure not matched with baseline (technical)";

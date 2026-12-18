@@ -236,7 +236,7 @@ describe("schedule", () => {
   it("finds the latest due time for daily and weekly schedules", async () => {
     const { lastDue } = await import("../../core/schedule");
     const now = new Date(2026, 11, 10, 8, 0); // Thu 10 Dec 2026 08:00
-    const base = { enabled: true, time: "09:00", weekday: 1, devices: "both" as const, since: null, date: null, scope: "all" as const, urls: [] };
+    const base = { enabled: true, time: "09:00", weekday: 1, devices: "both" as const, checkUI: false, since: null, date: null, scope: "all" as const, urls: [] };
     expect(lastDue({ ...base, frequency: "daily" }, now)).toEqual(new Date(2026, 11, 9, 9, 0));
     expect(lastDue({ ...base, frequency: "weekly" }, now)).toEqual(new Date(2026, 11, 7, 9, 0)); // Monday
     expect(lastDue({ ...base, enabled: false, frequency: "daily" }, now)).toBeNull();

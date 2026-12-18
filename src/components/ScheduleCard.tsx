@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import PagePicker from "./PagePicker";
 
-type Schedule = { enabled: boolean; frequency: "once" | "daily" | "weekly"; date: string | null; scope: "all" | "selected"; urls: string[]; time: string; weekday: number; devices: "both" | "desktop" | "mobile"; since: string | null };
+type Schedule = { enabled: boolean; frequency: "once" | "daily" | "weekly"; date: string | null; scope: "all" | "selected"; urls: string[]; time: string; weekday: number; devices: "both" | "desktop" | "mobile"; checkUI?: boolean; since: string | null };
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 /** Scheduled comparison settings for one website (the worker runs it; results appear under Comparisons). */
@@ -38,7 +38,7 @@ export default function ScheduleCard({ websiteId, schedule, nextRun, hasBaseline
   }
 
   return (
-    <div className="rounded-2xl border border-violet-200 bg-linear-to-r from-violet-50 to-fuchsia-50 p-4">
+    <div className="rounded-2xl border border-violet-200 bg-violet-50 p-4">
       <div className="flex flex-wrap items-center gap-3">
         <span className="text-2xl" aria-hidden="true">⏰</span>
         <div className="min-w-48 flex-1">
@@ -79,6 +79,10 @@ export default function ScheduleCard({ websiteId, schedule, nextRun, hasBaseline
             {s.urls.length ? `Pages: ${s.urls.length} (change)` : "Choose pages…"}
           </button>
         )}
+        <label className="flex cursor-pointer items-center gap-1.5 text-sm text-slate-700" title="Compare each section of the page with the baseline and highlight disturbed sections">
+          <input type="checkbox" checked={!!s.checkUI} onChange={(e) => setS({ ...s, checkUI: e.target.checked })} />
+          Check UI sections
+        </label>
         <button type="button" className="btn-primary" disabled={busy} onClick={() => save(s)}>{busy ? "Saving…" : "Save"}</button>
       </div>
       {pages && (

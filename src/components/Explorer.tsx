@@ -282,7 +282,7 @@ export default function Explorer({
               href={`/api/runs/${runId}/export`}
               aria-label="Download all pages (ZIP)"
               title="One folder per page with screenshots and URLs, plus an index of all pages"
-              className="inline-flex h-[34px] items-center gap-1.5 rounded-lg bg-linear-to-r from-emerald-500 to-teal-600 px-3.5 text-sm font-semibold whitespace-nowrap text-white shadow-md shadow-emerald-200 transition hover:-translate-y-0.5 hover:from-emerald-600 hover:to-teal-700 hover:shadow-lg active:translate-y-0"
+              className="inline-flex h-[34px] items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 text-sm font-semibold whitespace-nowrap text-white transition hover:bg-emerald-700"
             >
               <svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4">
                 <path d="M10.75 2.75a.75.75 0 0 0-1.5 0v8.69L6.28 8.47a.75.75 0 0 0-1.06 1.06l4.25 4.25a.75.75 0 0 0 1.06 0l4.25-4.25a.75.75 0 1 0-1.06-1.06l-2.97 2.97V2.75Z" />
@@ -301,9 +301,9 @@ export default function Explorer({
       <div className="grid gap-4 lg:grid-cols-[280px_1fr]">
         {/* Page list */}
         <div className="flex max-h-[75vh] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm shadow-indigo-100">
-          <div className="h-1 bg-linear-to-r from-violet-500 to-fuchsia-500" />
-          <div className="flex items-center gap-3 border-b border-slate-100 bg-linear-to-r from-violet-50/80 to-white px-4 py-3">
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-linear-to-br from-violet-500 to-fuchsia-600 text-sm font-bold text-white shadow-sm">2</span>
+          <div className="h-1 bg-violet-500" />
+          <div className="flex items-center gap-3 border-b border-slate-100 bg-slate-50 px-4 py-3">
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-violet-500 text-sm font-bold text-white shadow-sm">2</span>
             <div><h2 className="text-base font-semibold text-slate-900">Pages</h2><div className="text-xs text-slate-500">Pick a page to inspect</div></div>
           </div>
           <div className="border-b border-gray-100 p-2">
@@ -466,7 +466,7 @@ function TabContent({ tab, detail }: { tab: Tab; detail: PageDetail }) {
           <a
             href={`/api/pages/${page.id}/download`}
             title="Screenshot with the page URL and capture time printed on top"
-            className="inline-flex items-center gap-1.5 rounded-full bg-linear-to-r from-emerald-500 to-teal-600 px-3.5 py-1.5 font-semibold text-white shadow-md shadow-emerald-200 transition hover:-translate-y-0.5 hover:from-emerald-600 hover:to-teal-700 hover:shadow-lg active:translate-y-0"
+            className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600 px-3.5 py-1.5 font-semibold text-white transition hover:bg-emerald-700"
           >
             <svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4">
               <path d="M10.75 2.75a.75.75 0 0 0-1.5 0v8.69L6.28 8.47a.75.75 0 0 0-1.06 1.06l4.25 4.25a.75.75 0 0 0 1.06 0l4.25-4.25a.75.75 0 1 0-1.06-1.06l-2.97 2.97V2.75Z" />

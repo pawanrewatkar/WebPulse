@@ -448,6 +448,15 @@ export class SqliteRepository implements Repository {
       if (!c) throw new Error("Comparison not found");
       this.db.prepare("DELETE FROM changes WHERE comparison_id = ?").run(id);
       this.db.prepare("DELETE FROM comparisons WHERE id = ?").run(id);
+      // Its finished job would only link to a "Not found" page, so it goes too.
+      const jobIds = (this.db.prepare("SELECT id, result FROM jobs WHERE status NOT IN ('queued','running')").all() as Row[])
+        .filter((r) => { try { return JSON.parse(r.result ?? "null")?.comparisonId === id; } catch { return false; } })
+        .map((r) => r.id as number);
+      for (const jid of jobIds) {
+        this.db.prepare("DELETE FROM job_logs WHERE job_id = ?").run(jid);
+        this.db.prepare("UPDATE workers SET current_job_id = NULL WHERE current_job_id = ?").run(jid);
+        this.db.prepare("DELETE FROM jobs WHERE id = ?").run(jid);
+      }
       const runId = c.current_run_id as number;
       const removedRunIds: number[] = [];
       const run = this.db.prepare("SELECT kind FROM crawl_runs WHERE id = ?").get(runId) as Row | undefined;

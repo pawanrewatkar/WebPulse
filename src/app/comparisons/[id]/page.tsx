@@ -53,7 +53,7 @@ export default async function ComparisonPage({ params }: { params: Promise<{ id:
       {cmp.error && <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{cmp.error}</div>}
       {clean && s && (
         <div className="overflow-hidden rounded-2xl border border-emerald-200 bg-white shadow-sm">
-          <div className="flex flex-wrap items-center gap-4 bg-linear-to-r from-emerald-500 to-teal-500 px-6 py-5 text-white">
+          <div className="flex flex-wrap items-center gap-4 bg-emerald-500 px-6 py-5 text-white">
             <span className="flex h-14 w-14 items-center justify-center rounded-full bg-white/20 text-3xl ring-2 ring-white/50" aria-hidden="true">✓</span>
             <div className="min-w-60 flex-1">
               <div className="text-2xl font-bold">No changes found</div>

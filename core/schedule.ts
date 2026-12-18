@@ -57,9 +57,12 @@ export async function enqueueDueSchedules(log: { info: (m: string) => void }): P
       scheduledFor: key,
       checkSpacing: false,
       checkHidden: false,
+      ...(s.checkUI ? { checkUI: true } : {}),
       ...(s.scope === "selected" && s.urls.length ? { urls: s.urls } : {}),
       ...(s.devices !== "both" ? { devices: [s.devices] } : {}),
     });
     log.info(`Scheduled comparison queued for ${w.name} (due ${due.toLocaleString()})`);
+    // A one-time schedule is finished once queued: switch it off so it can never run again.
+    if (s.frequency === "once") await repo.updateWebsite(w.id, { settings: { ...w.settings, schedule: { ...s, enabled: false, since: null } } });
   }
 }

@@ -12,7 +12,7 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
   return (
     <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
       <div className="min-w-0">
-        <h1 className="bg-linear-to-r from-indigo-800 via-violet-700 to-fuchsia-600 bg-clip-text text-2xl font-bold tracking-tight text-transparent">{title}</h1>
+        <h1 className="text-2xl font-semibold tracking-tight text-slate-900">{title}</h1>
         {subtitle && <div className="mt-1 text-sm text-slate-500">{subtitle}</div>}
       </div>
       {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
@@ -21,10 +21,10 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
 }
 
 export function Empty({ children }: { children: React.ReactNode }) {
-  return <div className="rounded-xl border border-dashed border-indigo-200 bg-indigo-50/40 p-6 text-center text-sm text-slate-600">{children}</div>;
+  return <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-sm text-slate-600">{children}</div>;
 }
 
-const SECTION_COLORS = {
+const SECTION_COLORS = { // eslint-disable-line @typescript-eslint/no-unused-vars
   indigo: { bar: "from-indigo-500 to-violet-500", badge: "from-indigo-500 to-violet-600", head: "from-indigo-50/80" },
   violet: { bar: "from-violet-500 to-fuchsia-500", badge: "from-violet-500 to-fuchsia-600", head: "from-violet-50/80" },
   amber: { bar: "from-amber-400 to-orange-500", badge: "from-amber-400 to-orange-500", head: "from-amber-50/80" },
@@ -50,13 +50,12 @@ export function Section({
   actions?: React.ReactNode;
   children: React.ReactNode;
 }) {
-  const c = SECTION_COLORS[color];
   return (
-    <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm shadow-indigo-100">
-      <div className={`h-1 bg-linear-to-r ${c.bar}`} />
-      <div className={`flex flex-wrap items-center gap-3 border-b border-slate-100 bg-linear-to-r ${c.head} to-white px-5 py-3`}>
+    // Uniform, neutral section style (the colour prop is kept for compatibility but no longer changes the look).
+    <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm" data-color={color}>
+      <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 bg-slate-50 px-5 py-3">
         {n !== undefined && (
-          <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-linear-to-br ${c.badge} text-sm font-bold text-white shadow-sm`}>{n}</span>
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-indigo-700 text-sm font-semibold text-white">{n}</span>
         )}
         <div className="min-w-0">
           <h2 className="text-base font-semibold text-slate-900">{title}</h2>
@@ -71,7 +70,7 @@ export function Section({
 
 export type Accent ="indigo" | "violet" | "sky" | "emerald" | "amber" | "rose" | "fuchsia" | "slate";
 
-const ACCENTS: Record<Accent, { bar: string; label: string; bg: string }> = {
+export const ACCENTS: Record<Accent, { bar: string; label: string; bg: string }> = {
   indigo: { bar: "from-indigo-500 to-indigo-600", label: "text-indigo-700", bg: "from-indigo-50" },
   violet: { bar: "from-violet-500 to-purple-600", label: "text-violet-700", bg: "from-violet-50" },
   sky: { bar: "from-sky-400 to-blue-600", label: "text-sky-700", bg: "from-sky-50" },
@@ -83,11 +82,9 @@ const ACCENTS: Record<Accent, { bar: string; label: string; bg: string }> = {
 };
 
 export function Stat({ label, value, tone, accent = "indigo" }: { label: string; value: React.ReactNode; tone?: string; accent?: Accent }) {
-  const a = ACCENTS[accent];
   return (
-    <div className={`card relative overflow-hidden bg-linear-to-br ${a.bg} to-white px-4 py-3`}>
-      <div className={`absolute inset-x-0 top-0 h-1 bg-linear-to-r ${a.bar}`} />
-      <div className={`text-xs font-semibold tracking-wide uppercase ${a.label}`}>{label}</div>
+    <div className="card relative overflow-hidden border-l-4 border-l-indigo-700 px-4 py-3" data-accent={accent}>
+      <div className="text-xs font-semibold tracking-wide text-slate-500 uppercase">{label}</div>
       <div className={`mt-1 text-3xl font-bold ${tone ?? "text-slate-900"}`}>{value}</div>
     </div>
   );

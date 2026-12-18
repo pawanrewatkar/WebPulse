@@ -10,6 +10,64 @@
   --text-lg: 1.25rem; /* 20px */
   --text-xl: 1.375rem; /* 22px */
   --text-2xl: 1.625rem; /* 26px */
+
+  /* Professional theme: the bright indigo/violet/fuchsia/purple/pink palette used across the UI is remapped
+     to a calm navy (primary) and steel grey (secondary). Colours only – remove this block to restore the old look. */
+  --color-indigo-50: #f0f5fb;
+  --color-indigo-100: #dde8f5;
+  --color-indigo-200: #bcd0ea;
+  --color-indigo-300: #8eb0d9;
+  --color-indigo-400: #5a88c2;
+  --color-indigo-500: #3768a8;
+  --color-indigo-600: #24548f;
+  --color-indigo-700: #1d4475;
+  --color-indigo-800: #18375f;
+  --color-indigo-900: #132b4a;
+  --color-indigo-950: #0c1c31;
+  --color-violet-50: #f4f6f8;
+  --color-violet-100: #e6eaef;
+  --color-violet-200: #cdd4dd;
+  --color-violet-300: #a6b1bf;
+  --color-violet-400: #7a8798;
+  --color-violet-500: #5a6778;
+  --color-violet-600: #465262;
+  --color-violet-700: #353f4d;
+  --color-violet-800: #262e39;
+  --color-violet-900: #1a2029;
+  --color-violet-950: #11151b;
+  --color-fuchsia-50: #f4f6f8;
+  --color-fuchsia-100: #e6eaef;
+  --color-fuchsia-200: #cdd4dd;
+  --color-fuchsia-300: #a6b1bf;
+  --color-fuchsia-400: #7a8798;
+  --color-fuchsia-500: #5a6778;
+  --color-fuchsia-600: #465262;
+  --color-fuchsia-700: #353f4d;
+  --color-fuchsia-800: #262e39;
+  --color-fuchsia-900: #1a2029;
+  --color-fuchsia-950: #11151b;
+  --color-purple-50: #f4f6f8;
+  --color-purple-100: #e6eaef;
+  --color-purple-200: #cdd4dd;
+  --color-purple-300: #a6b1bf;
+  --color-purple-400: #7a8798;
+  --color-purple-500: #5a6778;
+  --color-purple-600: #465262;
+  --color-purple-700: #353f4d;
+  --color-purple-800: #262e39;
+  --color-purple-900: #1a2029;
+  --color-purple-950: #11151b;
+  --color-pink-50: #fdf2f2;
+  --color-pink-100: #fbe2e2;
+  --color-pink-200: #f6c4c4;
+  --color-pink-300: #ee9a9a;
+  --color-pink-400: #e06b6b;
+  --color-pink-500: #cf4848;
+  --color-pink-600: #b53434;
+  --color-pink-700: #962a2a;
+  --color-pink-800: #7c2626;
+  --color-pink-900: #672424;
+  --color-pink-950: #3a1010;
 }
 
 :root {
@@ -18,24 +76,22 @@
 
 body {
   /* Soft tinted background so white cards stand out */
-  background: radial-gradient(1200px 500px at 10% -10%, #e0e7ff 0%, transparent 60%),
-    radial-gradient(900px 400px at 100% 0%, #fae8ff 0%, transparent 55%), #f5f6fb;
-  background-attachment: fixed;
-  color: #111827;
+  background: #f3f5f8;
+  color: #1a2029;
 }
 
 @layer components {
   .card {
-    @apply rounded-xl border border-slate-200/80 bg-white shadow-sm shadow-indigo-100;
+    @apply rounded-xl border border-slate-200/80 bg-white shadow-sm;
   }
   .btn {
     @apply inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 transition hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700 disabled:cursor-not-allowed disabled:opacity-50;
   }
   .btn-primary {
-    @apply inline-flex items-center justify-center gap-1.5 rounded-lg bg-linear-to-r from-indigo-600 to-violet-600 px-3.5 py-1.5 text-sm font-semibold text-white shadow-md shadow-indigo-200 transition hover:from-indigo-700 hover:to-violet-700 hover:shadow-lg disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none;
+    @apply inline-flex items-center justify-center gap-1.5 rounded-lg bg-indigo-700 px-3.5 py-1.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-800 disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none;
   }
   .btn-danger {
-    @apply inline-flex items-center justify-center gap-1.5 rounded-lg bg-linear-to-r from-rose-600 to-red-600 px-3.5 py-1.5 text-sm font-semibold text-white shadow-md shadow-rose-200 hover:from-rose-700 hover:to-red-700 disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex items-center justify-center gap-1.5 rounded-lg bg-red-700 px-3.5 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-red-800 disabled:cursor-not-allowed disabled:opacity-50;
   }
   .input {
     @apply w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 focus:outline-none;
@@ -60,7 +116,7 @@ body {
   }
   /* Colourful action buttons ("pills") */
   .pill {
-    @apply inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold whitespace-nowrap shadow-sm ring-1 transition hover:-translate-y-0.5 hover:shadow-md active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0;
+    @apply inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold whitespace-nowrap ring-1 transition disabled:cursor-not-allowed disabled:opacity-50;
   }
   .pill-lg {
     @apply px-4 py-2 text-sm;
@@ -87,21 +143,21 @@ body {
     @apply bg-slate-50 text-slate-700 ring-slate-200 hover:bg-slate-100;
   }
   .pill-solid-emerald {
-    @apply bg-linear-to-r from-emerald-500 to-teal-600 text-white shadow-emerald-200 ring-transparent hover:from-emerald-600 hover:to-teal-700;
+    @apply bg-emerald-700 text-white ring-transparent hover:bg-emerald-800;
   }
   .pill-solid-rose {
-    @apply bg-linear-to-r from-rose-500 to-pink-600 text-white shadow-rose-200 ring-transparent hover:from-rose-600 hover:to-pink-700;
+    @apply bg-red-700 text-white ring-transparent hover:bg-red-800;
   }
   .pill-solid-sky {
-    @apply bg-linear-to-r from-sky-500 to-blue-600 text-white shadow-sky-200 ring-transparent hover:from-sky-600 hover:to-blue-700;
+    @apply bg-indigo-700 text-white ring-transparent hover:bg-indigo-800;
   }
   .pill-solid-violet {
-    @apply bg-linear-to-r from-violet-500 to-fuchsia-600 text-white shadow-violet-200 ring-transparent hover:from-violet-600 hover:to-fuchsia-700;
+    @apply bg-slate-700 text-white ring-transparent hover:bg-slate-800;
   }
 }
 
 /* Accent colour for checkboxes / radios */
 input[type="checkbox"],
 input[type="radio"] {
-  accent-color: #4f46e5;
+  accent-color: #1d4475;
 }

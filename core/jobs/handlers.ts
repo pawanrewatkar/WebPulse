@@ -86,7 +86,7 @@ async function compareJob(ctx: JobContext) {
   ctx.log.info(`Comparing ${website.baseUrl} against baseline v${baseline.version} (${requiredUrls.length} baseline URL(s))`);
   const stats = await crawlIntoRun(website, current, ctx, selected ? { exactUrls: selected } : { requiredUrls });
   await ctx.progress(0.88, "Comparing against baseline");
-  const comparisonId = await compareRuns({ websiteId: website.id, baseline, current: (await repo.getRun(current.id))!, ctx, onlyCaptured: !!selected, checkSpacing: ctx.job.payload.checkSpacing !== false, checkHidden: ctx.job.payload.checkHidden !== false });
+  const comparisonId = await compareRuns({ websiteId: website.id, baseline, current: (await repo.getRun(current.id))!, ctx, onlyCaptured: !!selected, checkSpacing: ctx.job.payload.checkSpacing !== false, checkHidden: ctx.job.payload.checkHidden !== false, checkUI: ctx.job.payload.checkUI === true });
   const cmp = await repo.getComparison(comparisonId);
   return {
     comparisonId,

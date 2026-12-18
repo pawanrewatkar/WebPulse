@@ -298,8 +298,8 @@ export default function WebsiteForm({ mode }: { mode: Mode }) {
 
       {/* 5. Optional ignore rules */}
       <details className="overflow-hidden rounded-2xl border border-slate-200 border-t-4 border-t-rose-400 bg-white shadow-sm shadow-indigo-100" open>
-        <summary className="flex cursor-pointer items-center gap-3 border-b border-slate-100 bg-linear-to-r from-rose-50/80 to-white px-5 py-3">
-          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-linear-to-br from-rose-500 to-pink-600 text-sm font-bold text-white shadow-sm">5</span>
+        <summary className="flex cursor-pointer items-center gap-3 border-b border-slate-100 bg-slate-50 px-5 py-3">
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-rose-500 text-sm font-bold text-white shadow-sm">5</span>
           <span className="min-w-0">
             <span className="block text-base font-semibold text-slate-900">Ignore changing content <span className="font-normal text-slate-500">(optional)</span></span>
             <span className="block text-xs font-normal text-slate-500">Use this if parts of the site change on every visit (chat widgets, carousels, live counters) and keep showing up as changes.</span>

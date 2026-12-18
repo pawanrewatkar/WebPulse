@@ -56,20 +56,21 @@ export default function ScheduledBanner({ runs, active, upcoming = [] }: { runs:
   return (
     <div className="mb-5 space-y-2">
       {next.length > 0 && (
-        <div className="relative overflow-hidden rounded-2xl bg-linear-to-r from-violet-600 via-indigo-600 to-sky-500 px-4 py-3 text-white shadow-md">
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <div className="flex items-center gap-2 font-semibold">
+        <div className="relative overflow-hidden rounded-2xl bg-violet-600 px-4 py-3 text-white shadow-md">
+          <div>
+            <div className="mb-2 flex items-center gap-2 font-semibold">
               <span className="relative flex h-3 w-3" aria-hidden="true">
                 <span className="absolute inline-flex h-full w-full rounded-full bg-white/70 motion-safe:animate-ping" />
                 <span className="relative inline-flex h-3 w-3 rounded-full bg-white" />
               </span>
               📅 Scheduled comparisons
             </div>
+            <div className="grid gap-2 md:grid-cols-2">
             {next.map((u) => (
               <Link
                 key={u.websiteId}
                 href={`/websites/${u.websiteId}`}
-                className="flex flex-wrap items-center gap-2 rounded-xl bg-white/15 px-3 py-1.5 text-sm ring-1 ring-white/30 backdrop-blur transition hover:bg-white/25"
+                className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl bg-white/15 px-3 py-2 text-sm ring-1 ring-white/30 backdrop-blur transition hover:bg-white/25"
                 title="Open the website to change or switch off the schedule"
               >
                 <span className="font-semibold">{u.website}</span>
@@ -79,11 +80,12 @@ export default function ScheduledBanner({ runs, active, upcoming = [] }: { runs:
                 {u.noBaseline && <span className="rounded-full bg-rose-500 px-2 py-0.5 text-xs font-bold">needs a baseline</span>}
               </Link>
             ))}
+            </div>
           </div>
         </div>
       )}
       {active.map((a) => (
-        <div key={a.jobId} className="rounded-2xl border border-sky-200 bg-linear-to-r from-sky-50 to-indigo-50 px-4 py-3 shadow-sm">
+        <div key={a.jobId} className="rounded-2xl border border-sky-200 bg-sky-50 px-4 py-3 shadow-sm">
           <div className="flex flex-wrap items-center gap-3">
             <span className="text-2xl motion-safe:animate-spin" style={{ animationDuration: "3s" }} aria-hidden="true">⏳</span>
             <div className="min-w-48 flex-1">
@@ -103,7 +105,7 @@ export default function ScheduledBanner({ runs, active, upcoming = [] }: { runs:
         </div>
       ))}
       {shown.map((r) => (
-        <div key={r.jobId} className={`flex flex-wrap items-center gap-3 rounded-2xl border px-4 py-3 shadow-sm ${r.ok ? (r.changes ? "border-amber-200 bg-linear-to-r from-amber-50 to-orange-50" : "border-emerald-200 bg-linear-to-r from-emerald-50 to-teal-50") : "border-rose-200 bg-linear-to-r from-rose-50 to-pink-50"}`}>
+        <div key={r.jobId} className={`flex flex-wrap items-center gap-3 rounded-2xl border px-4 py-3 shadow-sm ${r.ok ? (r.changes ? "border-amber-200 bg-amber-50" : "border-emerald-200 bg-emerald-50") : "border-rose-200 bg-rose-50"}`}>
           <span className="text-2xl" aria-hidden="true">{r.ok ? (r.changes ? "🔔" : "🎉") : "⚠️"}</span>
           <div className="min-w-48 flex-1">
             <div className="font-semibold text-slate-900">

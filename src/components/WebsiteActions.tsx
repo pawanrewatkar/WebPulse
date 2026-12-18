@@ -64,6 +64,18 @@ function HiddenOption({ value, onChange }: { value: boolean; onChange: (v: boole
   );
 }
 
+function UiOption({ value, onChange }: { value: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <label className="mt-3 flex cursor-pointer items-start gap-2 text-sm text-slate-700">
+      <input type="checkbox" className="mt-1" checked={value} onChange={(e) => onChange(e.target.checked)} />
+      <span>
+        <strong>Check UI sections against baseline</strong>
+        <span className="block text-xs text-slate-500">Compares each section of the page (header, banner, content blocks, footer) with the same section in the baseline and highlights any section that looks disturbed.</span>
+      </span>
+    </label>
+  );
+}
+
 function QuickCheckDialog({ result, websiteId, onClose }: { result: QuickCheckResult; websiteId: number; onClose: () => void }) {
   useLockBodyScroll();
   return (
@@ -127,6 +139,7 @@ export default function WebsiteActions(props: {
   const [fullAsk, setFullAsk] = useState(false);
   const [devicePick, setDevicePick] = useState("both");
   const [checkHidden, setCheckHidden] = useState(false);
+  const [checkUI, setCheckUI] = useState(false);
   const devicesBody = devicePick === "both" ? {} : { devices: [devicePick] };
   const [quickResult, setQuickResult] = useState<QuickCheckResult | null>(null);
   async function quickCheck() {
@@ -242,6 +255,7 @@ export default function WebsiteActions(props: {
                 <DeviceOption value={devicePick} onChange={setDevicePick} />
                 <SpacingOption value={checkSpacing} onChange={setCheckSpacing} />
                 <HiddenOption value={checkHidden} onChange={setCheckHidden} />
+                <UiOption value={checkUI} onChange={setCheckUI} />
                 <div className="mt-5 flex justify-end gap-2">
                   <button type="button" className="btn" onClick={() => setFullAsk(false)} disabled={busy}>Cancel</button>
                   <button
@@ -249,7 +263,7 @@ export default function WebsiteActions(props: {
                     className="btn-primary"
                     disabled={busy}
                     onClick={async () => {
-                      await post(`/api/websites/${props.websiteId}/compare`, { baselineRunId: baselineId, checkSpacing, checkHidden, ...devicesBody });
+                      await post(`/api/websites/${props.websiteId}/compare`, { baselineRunId: baselineId, checkSpacing, checkHidden, checkUI, ...devicesBody });
                       setFullAsk(false);
                     }}
                   >
@@ -288,12 +302,12 @@ export default function WebsiteActions(props: {
               error={error}
               confirmLabel={(n) => (picker.mode === "compare" ? `Compare ${n} page(s)` : `Create baseline from ${n} page(s)`)}
               onClose={() => setPicker(null)}
-              extra={picker.mode === "compare" ? <><DeviceOption value={devicePick} onChange={setDevicePick} /><SpacingOption value={checkSpacing} onChange={setCheckSpacing} /><HiddenOption value={checkHidden} onChange={setCheckHidden} /></> : undefined}
+              extra={picker.mode === "compare" ? <><DeviceOption value={devicePick} onChange={setDevicePick} /><SpacingOption value={checkSpacing} onChange={setCheckSpacing} /><HiddenOption value={checkHidden} onChange={setCheckHidden} /><UiOption value={checkUI} onChange={setCheckUI} /></> : undefined}
               onConfirm={async (urls) => {
                 await post(
                   picker.mode === "compare" ? `/api/websites/${props.websiteId}/compare` : `/api/websites/${props.websiteId}/baseline`,
                   picker.mode === "compare"
-                    ? { baselineRunId: baselineId, urls, checkSpacing, checkHidden, ...devicesBody }
+                    ? { baselineRunId: baselineId, urls, checkSpacing, checkHidden, checkUI, ...devicesBody }
                     : { urls, label: label || undefined, setActive: true, confirmNewVersion: props.hasActiveBaseline },
                 );
                 setPicker(null);
